@@ -7,7 +7,7 @@ export class ApprovePayoutDto {
     example: 'Verified earnings, approved for processing',
   })
   @IsOptional()
-  @IsString()
+  @IsString({ message: 'note must be a string' })
   note?: string;
 }
 
@@ -16,7 +16,7 @@ export class RejectPayoutDto {
     description: 'Required reason for rejecting the payout',
     example: 'Insufficient documentation',
   })
-  @IsString()
+  @IsString({ message: 'reason must be a string' })
   @MinLength(1, { message: 'Rejection reason is required' })
   reason: string;
 }

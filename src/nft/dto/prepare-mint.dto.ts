@@ -7,12 +7,15 @@ export type PrepareMintDto = CreateMintPreparationDto;
 
 export class CreateMintPreparationDto {
   @ApiPropertyOptional({
-    description: 'NFT collection slug. Defaults to viral-clips.',
+    description: 'NFT collection slug (lowercase letters, numbers and hyphens). Defaults to viral-clips.',
     example: 'viral-clips',
+    pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$',
   })
   @IsOptional()
-  @IsString()
-  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  @IsString({ message: 'collectionId must be a string' })
+  @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
+    message: 'collectionId must be a lowercase slug (letters, numbers and hyphens only)',
+  })
   collectionId?: string;
 
   @ApiProperty({
@@ -20,8 +23,8 @@ export class CreateMintPreparationDto {
     example: 42,
     minimum: 1,
   })
-  @IsInt()
-  @Min(1)
+  @IsInt({ message: 'clipId must be an integer' })
+  @Min(1, { message: 'clipId must be a positive integer (≥ 1)' })
   @Type(() => Number)
   clipId: number;
 
@@ -29,8 +32,8 @@ export class CreateMintPreparationDto {
     description: 'Stellar wallet address that will sign the mint transaction',
     example: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
   })
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'walletAddress must be a string' })
+  @IsNotEmpty({ message: 'walletAddress (Stellar G-address) is required' })
   walletAddress: string;
 
   /**
@@ -55,7 +58,7 @@ export class CreateMintPreparationDto {
       'c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4',
   })
   @IsOptional()
-  @IsString()
+  @IsString({ message: 'walletSignature must be a string' })
   walletSignature?: string;
 }
 
@@ -66,7 +69,7 @@ export class PrepareContractPauseDto {
       'Stellar wallet address of the contract admin that will sign the pause/unpause transaction',
     example: 'GADMIN6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
   })
-  @IsString()
-  @IsNotEmpty()
+  @IsString({ message: 'adminAddress must be a string' })
+  @IsNotEmpty({ message: 'adminAddress (Stellar G-address) is required' })
   adminAddress: string;
 }

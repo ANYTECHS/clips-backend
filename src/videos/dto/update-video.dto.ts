@@ -12,7 +12,7 @@ export class UpdateVideoDto {
   })
   @IsOptional()
   @TrimString()
-  @IsString()
+  @IsString({ message: 'title must be a string' })
   title?: string;
 
   @ApiPropertyOptional({
@@ -21,16 +21,17 @@ export class UpdateVideoDto {
   })
   @IsOptional()
   @TrimString()
-  @IsString()
+  @IsString({ message: 'description must be a string' })
   description?: string;
 
   @ApiPropertyOptional({
     description: 'Source type',
     example: 'upload',
+    enum: ['upload', 'url', 'stream'],
   })
   @IsOptional()
   @TrimString()
-  @IsString()
+  @IsString({ message: 'sourceType must be a string' })
   sourceType?: string;
 
   @ApiPropertyOptional({
@@ -39,7 +40,7 @@ export class UpdateVideoDto {
   })
   @IsOptional()
   @TrimString()
-  @IsString()
+  @IsString({ message: 'sourceUrl must be a string' })
   sourceUrl?: string;
 
   @ApiPropertyOptional({
@@ -48,7 +49,7 @@ export class UpdateVideoDto {
   })
   @IsOptional()
   @TrimString()
-  @IsString()
+  @IsString({ message: 'thumbnail must be a string' })
   thumbnail?: string;
 
   @ApiPropertyOptional({
@@ -56,7 +57,7 @@ export class UpdateVideoDto {
     example: 90,
   })
   @IsOptional()
-  @IsInt()
+  @IsInt({ message: 'duration must be an integer number of seconds' })
   duration?: number;
 
   @ApiPropertyOptional({
@@ -66,7 +67,7 @@ export class UpdateVideoDto {
   })
   @IsOptional()
   @TrimString()
-  @IsString()
+  @IsString({ message: 'status must be a string' })
   status?: string;
 
   @ApiPropertyOptional({
@@ -75,10 +76,10 @@ export class UpdateVideoDto {
     type: [String],
   })
   @IsOptional()
-  @IsArray()
+  @IsArray({ message: 'targetPlatforms must be an array' })
   @IsValidPlatforms({
     message:
-      'Invalid targetPlatforms. Must be an array of supported platforms.',
+      'targetPlatforms contains unsupported values. Must be an array of supported platforms.',
   })
   @Transform(({ value }) => {
     if (!Array.isArray(value)) return value;
