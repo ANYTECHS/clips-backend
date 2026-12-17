@@ -11,6 +11,7 @@ import {
   ConflictException,
   HttpException,
   HttpStatus,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { clipOwnerInclude } from '../prisma/query-helpers';
@@ -21,6 +22,7 @@ import {
 import { IpfsUploadService } from '../nft/ipfs-upload.service';
 import { StellarService } from '../stellar/stellar.service';
 import { NftConfig } from '../nft/nft.config';
+import { GasMetricsService } from '../nft/gas-metrics.service';
 import {
   DEFAULT_NFT_COLLECTION_ID,
   isSupportedNftCollectionId,
@@ -61,6 +63,7 @@ export class NftMintService {
     private readonly ipfsUploadService: IpfsUploadService,
     private readonly stellarService: StellarService,
     private readonly nftConfig: NftConfig,
+    @Optional() private readonly gasMetricsService?: GasMetricsService,
   ) {}
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -276,6 +279,9 @@ export class NftMintService {
     this.logger.log(
       `Mint XDR prepared — clip: ${clipId}, collection: ${selectedCollectionId}, wallet: ${walletAddress}, network: ${this.stellarService.network}, royaltyBps: ${royaltyBps}`,
     );
+
+    // Issue #1482 — record gas usage for mint operations.
+    this.gasMetricsService?.recordBenchmark('mint');
 
     return {
       xdr,
