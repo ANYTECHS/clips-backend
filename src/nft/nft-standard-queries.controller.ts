@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Param,
+  Query,
   HttpCode,
   HttpStatus,
   BadRequestException,
@@ -23,6 +24,7 @@ import {
   NftOwnerResponseDto,
   NftBalanceResponseDto,
   NftTokenUriResponseDto,
+  TokensOfOwnerResponseDto,
 } from './dto/nft-owner.dto';
 import {
   RoyaltyConfigResponseDto,
@@ -106,6 +108,40 @@ export class NftStandardQueriesController {
   @ApiBadRequestResponse({ description: 'Invalid wallet address' })
   async getBalance(@Param('address') walletAddress: string): Promise<NftBalanceResponseDto> {
     return this.queriesService.balanceOf(walletAddress);
+  }
+
+  /**
+   * Return token IDs owned by a wallet (Issue #1471).
+   * Read-only, paginated, with a hard limit of 100 results per page.
+   */
+  @Get('wallets/:address/tokens')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List token IDs owned by a wallet (tokens_of_owner)',
+    description:
+      'Queries the Soroban `tokens_of_owner` view function for efficient profile ' +
+      'and gallery ownership lookups. Results are capped at 100 per page and ' +
+      'pagination is exposed through limit/offset and nextOffset.',
+  })
+  @ApiParam({
+    name: 'address',
+    description: 'Stellar wallet address',
+    example: 'GBKRDQ5EOPBJQFTBKYZX4AYJVHGCQGXD7UPFMZUWBNYH3FQNVGPG3ZVY',
+  })
+  @ApiOkResponse({
+    description: 'Paginated token IDs owned by the wallet',
+    type: TokensOfOwnerResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Invalid wallet address or pagination values' })
+  async getTokensOfOwner(
+    @Param('address') walletAddress: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ): Promise<TokensOfOwnerResponseDto> {
+    return this.queriesService.tokensOfOwner(walletAddress, {
+      limit: limit === undefined ? undefined : Number(limit),
+      offset: offset === undefined ? undefined : Number(offset),
+    });
   }
 
   /**
