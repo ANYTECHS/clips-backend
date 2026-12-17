@@ -30,7 +30,6 @@ import { ApiStandardErrors } from '../common/decorators/api-standard-errors.deco
 import { Request, Response } from 'express';
 import { Auth } from '../auth/decorators/auth.decorator';
 import { Public } from '../auth/decorators/public.decorator';
-import { EarningsService } from './earnings.service';
 import { EarningsAggregationService } from './earnings-aggregation.service';
 import { EarningsExportService } from './earnings-export.service';
 import { DailyEarningsAggregationService } from './daily-earnings-aggregation.service';
@@ -62,10 +61,11 @@ interface AuthRequest extends Request {
 /**
  * EarningsController exposes all earnings-related endpoints.
  *
- * Responsibilities are split across three injected services:
- *  - EarningsService        — CRUD (create earning, cache invalidation)
+ * Responsibilities are split across injected services:
  *  - EarningsAggregationService — totals, dashboards, leaderboards, period queries
  *  - EarningsExportService  — CSV/tax-report exports
+ *  - DailyEarningsAggregationService — pre-aggregated daily rows
+ *  - LeaderboardService     — creator leaderboard
  */
 @ApiTags('earnings')
 @ApiBearerAuth('access-token')
@@ -74,7 +74,6 @@ interface AuthRequest extends Request {
 @Controller('earnings')
 export class EarningsController {
   constructor(
-    private readonly earningsService: EarningsService,
     private readonly earningsAggregationService: EarningsAggregationService,
     private readonly earningsExportService: EarningsExportService,
     private readonly dailyEarningsAggregationService: DailyEarningsAggregationService,
@@ -105,7 +104,9 @@ export class EarningsController {
   })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   async getEarningsTotal(@Req() req: AuthRequest) {
-    return this.earningsService.getUserTotalEarningsCached(req.user.userId);
+    return this.earningsAggregationService.getUserTotalEarningsCached(
+      req.user.userId,
+    );
   }
 
   @Get('dashboard')

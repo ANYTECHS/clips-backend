@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PayoutReceiptService } from './payout-receipt.service';
-import { EarningsService } from '../earnings/earnings.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { FeeService } from './fee.service';
 import { PayoutApprovalService } from './payout-approval.service';
 import { PayoutLimitsService } from './payout-limits.service';
@@ -50,7 +50,7 @@ export class PayoutsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly earningsService: EarningsService,
+    private readonly earningsAggregationService: EarningsAggregationService,
     private readonly payoutReceiptService: PayoutReceiptService,
     private readonly feeService: FeeService,
     private readonly payoutApprovalService: PayoutApprovalService,
@@ -187,7 +187,8 @@ export class PayoutsService {
     await this.payoutValidationService.assertMinimumPayout(amount, normalizedCurrency);
     this.payoutValidationService.assertPayoutLimits(amount, normalizedCurrency);
 
-    const earningsSummary = await this.earningsService.getUserTotalEarnings(userId);
+    const earningsSummary =
+      await this.earningsAggregationService.getUserEarningsSummary(userId);
     this.payoutValidationService.assertSufficientBalance(
       amount,
       earningsSummary.availableBalance,

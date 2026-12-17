@@ -360,9 +360,9 @@ export class DailyEarningsAggregationService {
   }
 
   /**
-   * Drop the Redis key `EarningsService.getUserTotalEarnings` reads, so the
-   * dashboard does not keep serving pre-aggregation totals for up to the full
-   * cache TTL.
+   * Drop the Redis key `EarningsAggregationService.getUserEarningsSummary`
+   * reads, so the dashboard does not keep serving pre-aggregation totals for
+   * up to the full cache TTL.
    */
   private async invalidateSummaryCache(userId: number): Promise<void> {
     try {

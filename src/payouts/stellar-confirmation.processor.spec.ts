@@ -14,6 +14,7 @@ import {
 } from './stellar-confirmation.queue';
 import { PAYOUT_RETRY_QUEUE } from './payout-retry.queue';
 import { EarningsService } from '../earnings/earnings.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { ConfigService } from '../config/config.service';
 import { PayoutReceiptService } from './payout-receipt.service';
 import { FeeService } from './fee.service';
@@ -111,6 +112,10 @@ function buildModule(overrides: Record<string, unknown> = {}): Promise<TestingMo
       {
         provide: EarningsService,
         useValue: { invalidateUserEarningsCache: jest.fn() },
+      },
+      {
+        provide: EarningsAggregationService,
+        useValue: { getUserEarningsSummary: jest.fn() },
       },
       {
         provide: ConfigService,
@@ -220,6 +225,7 @@ describe('PayoutsService.pollPendingStellarPayouts', () => {
           useValue: { resolveInitialStatus: jest.fn(), requiresManualApproval: jest.fn() },
         },
         { provide: EarningsService, useValue: { invalidateUserEarningsCache: jest.fn() } },
+        { provide: EarningsAggregationService, useValue: { getUserEarningsSummary: jest.fn() } },
         { provide: ConfigService, useValue: { minStellarPayout: 5 } },
         { provide: getQueueToken(PAYOUT_RETRY_QUEUE), useValue: mockPayoutRetryQueue },
         ...payoutCollaborators,

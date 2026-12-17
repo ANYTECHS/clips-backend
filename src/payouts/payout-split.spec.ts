@@ -8,7 +8,7 @@ import { PayoutReceiptService } from './payout-receipt.service';
 import { FeeService } from './fee.service';
 import { PAYOUT_RETRY_QUEUE } from './payout-retry.queue';
 import { PayoutApprovalService } from './payout-approval.service';
-import { EarningsService } from '../earnings/earnings.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { ConfigService } from '../config/config.service';
 import { CurrencyService } from '../common/services/currency.service';
 import { PayoutLimitsService } from './payout-limits.service';
@@ -36,8 +36,8 @@ describe('PayoutsService split & request (Issues #980 / #981)', () => {
     $transaction: jest.fn(),
   };
 
-  const mockEarningsService = {
-    getUserTotalEarnings: jest.fn().mockResolvedValue({
+  const mockEarningsAggregationService = {
+    getUserEarningsSummary: jest.fn().mockResolvedValue({
       totalEarned: 500,
       totalPaidOut: 0,
       availableBalance: 500,
@@ -115,7 +115,7 @@ describe('PayoutsService split & request (Issues #980 / #981)', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StellarService, useValue: {} },
         { provide: PayoutReceiptService, useValue: {} },
-        { provide: EarningsService, useValue: mockEarningsService },
+        { provide: EarningsAggregationService, useValue: mockEarningsAggregationService },
         { provide: FeeService, useValue: mockFeeService },
         {
           provide: PayoutApprovalService,
@@ -230,7 +230,7 @@ describe('PayoutsService split & request (Issues #980 / #981)', () => {
   });
 
   it('rejects when available balance is insufficient', async () => {
-    mockEarningsService.getUserTotalEarnings.mockResolvedValueOnce({
+    mockEarningsAggregationService.getUserEarningsSummary.mockResolvedValueOnce({
       totalEarned: 10,
       totalPaidOut: 0,
       availableBalance: 10,
