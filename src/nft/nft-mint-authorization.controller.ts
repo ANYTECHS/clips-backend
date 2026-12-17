@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
   ApiForbiddenResponse,
@@ -17,7 +16,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { LoginGuard } from '../auth/guards/login.guard';
+import { Auth } from '../auth/decorators/auth.decorator';
 import { NftMintGuard } from './guards/nft-mint.guard';
 import { MintAuthorizationService } from './mint-authorization.service';
 import {
@@ -33,9 +32,8 @@ import {
  * InvalidSignature/SignatureExpired→401, NonceAlreadyUsed/ClipAlreadyMinted→409.
  */
 @ApiTags('nfts')
-@ApiBearerAuth('access-token')
 @ApiUnauthorizedResponse({ description: 'Missing/invalid JWT, or invalid/expired mint signature' })
-@UseGuards(LoginGuard)
+@Auth()
 @Controller('nfts')
 export class NftMintAuthorizationController {
   constructor(private readonly mintAuthorization: MintAuthorizationService) {}
