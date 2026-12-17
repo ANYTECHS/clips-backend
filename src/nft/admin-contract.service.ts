@@ -616,4 +616,69 @@ export class AdminContractService {
     ]);
     return { owner, operator, approved: Boolean(value) };
   }
+
+  /**
+   * Build an unsigned emergency_withdraw transaction for recovering
+   * accidentally stuck XLM from the NFT contract (Issue #1474).
+   *
+   * The admin signs and submits the returned XDR.
+   */
+  async prepareEmergencyWithdrawTx(
+    adminAddress: string,
+    toAddress: string,
+    amountStroops: string,
+  ) {
+    const adminCheck = this.stellarService.validateAddress(adminAddress);
+    if (!adminCheck.valid) {
+      throw new BadRequestException(
+        `Invalid admin wallet address: ${adminCheck.message}`,
+      );
+    }
+    const toCheck = this.stellarService.validateAddress(toAddress);
+    if (!toCheck.valid) {
+      throw new BadRequestException(
+        `Invalid destination wallet address: ${toCheck.message}`,
+      );
+    }
+
+    let amount: bigint;
+    try {
+      amount = BigInt(amountStroops);
+    } catch {
+      throw new BadRequestException('amountStroops must be an integer string');
+    }
+    if (amount <= 0n) {
+      throw new BadRequestException('amountStroops must be greater than zero');
+    }
+
+    const server = new StellarSdk.rpc.Server(this.stellarService.rpcUrl);
+    const sourceAccount = await this.circuitBreakerService.execute(
+      this.sorobanCircuitBreakerConfig,
+      async () => server.getAccount(adminAddress),
+    );
+
+    const contract = new StellarSdk.Contract(this.CONTRACT_ID);
+    const op = contract.call(
+      'emergency_withdraw',
+      StellarSdk.nativeToScVal(toAddress, { type: 'address' }),
+      StellarSdk.nativeToScVal(amount, { type: 'i128' }),
+    );
+
+    const tx = new StellarSdk.TransactionBuilder(sourceAccount, {
+      fee: '10000',
+      networkPassphrase: this.stellarService.networkPassphrase,
+    })
+      .addOperation(op)
+      .setTimeout(StellarSdk.TimeoutInfinite)
+      .build();
+
+    return {
+      xdr: tx.toXDR(),
+      action: 'emergency_withdraw',
+      to: toAddress,
+      amountStroops: amount.toString(),
+      contractId: this.CONTRACT_ID,
+      network: this.stellarService.network,
+    };
+  }
 }

@@ -1,7 +1,9 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
+  Post,
   Query,
   Inject,
   Optional,
@@ -215,5 +217,44 @@ export class SorobanContractController {
       throw new BadRequestException('owner and operator are required');
     }
     return this.adminContractService.isApprovedForAll(owner, operator);
+  }
+
+  @Post('admin/emergency-withdraw')
+  @ApiOperation({
+    summary: 'Prepare emergency withdraw transaction for stuck XLM',
+    description:
+      'Builds an unsigned Soroban emergency_withdraw transaction so the contract admin can recover accidentally stuck XLM. The returned XDR must be signed by the admin wallet.',
+  })
+  @ApiOkResponse({
+    description: 'Unsigned emergency withdraw transaction',
+    schema: {
+      example: {
+        xdr: 'AAAAAgAAAA...',
+        action: 'emergency_withdraw',
+        to: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
+        amountStroops: '10000000',
+        contractId: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEU4',
+        network: 'testnet',
+      },
+    },
+  })
+  prepareEmergencyWithdraw(
+    @Body()
+    body: {
+      adminAddress: string;
+      toAddress: string;
+      amountStroops: string;
+    },
+  ) {
+    if (!body?.adminAddress || !body?.toAddress || !body?.amountStroops) {
+      throw new BadRequestException(
+        'adminAddress, toAddress, and amountStroops are required',
+      );
+    }
+    return this.adminContractService.prepareEmergencyWithdrawTx(
+      body.adminAddress,
+      body.toAddress,
+      String(body.amountStroops),
+    );
   }
 }
