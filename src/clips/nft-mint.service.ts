@@ -13,6 +13,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { clipOwnerInclude } from '../prisma/query-helpers';
 import {
   collectClipPlatforms,
   NftMetadataService,
@@ -96,7 +97,7 @@ export class NftMintService {
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
       include: {
-        video: { select: { userId: true } },
+        ...clipOwnerInclude,
         clipPosts: { select: { platform: true } },
       },
     });
@@ -288,7 +289,7 @@ export class NftMintService {
   async validateClipOwner(clipId: number, userId: number): Promise<void> {
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
-      include: { video: { select: { userId: true } } },
+      include: clipOwnerInclude,
     });
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
     if (clip.video.userId !== userId) {

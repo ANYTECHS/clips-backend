@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
+import { userEarningsWhereFor } from '../prisma/query-helpers';
 
 @Injectable()
 export class MonthlySummaryService {
@@ -43,18 +44,12 @@ export class MonthlySummaryService {
     const endDate = new Date(Date.UTC(year, month, 1));
 
     const earnings = await this.prisma.earning.findMany({
-      where: {
-        clip: {
-          video: {
-            userId,
-          },
-        },
+      where: userEarningsWhereFor(userId, {
         date: {
           gte: startDate,
           lt: endDate,
         },
-        deletedAt: null,
-      },
+      }),
       include: {
         clip: { select: { platform: true } },
       },
