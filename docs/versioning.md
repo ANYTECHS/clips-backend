@@ -54,29 +54,78 @@ Example Changelog entry:
 
 - `GET /payouts/:id`: Soft-deleted payouts now return `404 Not Found` instead of `{ status: "deleted" }`.
   - **Migration:** Consumers tracking archived payouts must query `GET /payouts/archive` with admin credentials.
+
+- `POST /clips/:id/mint`: The request body now requires `royaltyBps` (integer, 0–1000). Previously the field
+  was optional and defaulted to `0`.
+  - **Migration:** Pass `"royaltyBps": 0` explicitly in existing integrations that omit the field.
+
+- Auth: `POST /auth/login` now returns tokens in `httpOnly` cookies instead of the JSON response body.
+  - **Migration:** Remove client-side code that reads `data.access_token` from the response body.
+    Use the `Authorization: Bearer` header pattern or rely on the browser cookie automatically.
 ```
 
 ---
 
 ## 3. Feature Releases (MINOR)
 
-Feature releases deliver new capabilities to clients without invalidating prior integrations:
+Feature releases deliver new capabilities to clients without invalidating prior integrations.
+
+### Rules
 
 - **Additive DTOs:** New request body properties must be declared optional (`@IsOptional()`, `@ApiPropertyOptional()`).
 - **Default Fallbacks:** New query parameters must define safe, backwards-compatible default values.
 - **Idempotent Background Jobs:** New BullMQ queues or job processors must preserve existing job payload schemas.
 - **Additive Database Migrations:** Prisma schema migrations must introduce nullable columns or columns with database defaults so existing queries continue running during zero-downtime rollouts.
 
+### Changelog Format
+
+Group feature additions under `### Added` and behavioral changes that remain backward-compatible under `### Changed`:
+
+```markdown
+### [1.4.0] - 2026-12-01
+
+#### Added
+- `GET /earnings/monthly`: retrieve aggregated monthly earnings summary per currency.
+- `POST /clips/:id/regenerate`: re-queue a single clip for AI re-analysis without re-uploading the source video.
+- Payout split endpoint (`POST /payouts/split`) accepting fiat and crypto destination objects in one request.
+
+### Changed
+- `POST /payouts/request`: the optional `currencyCode` field now defaults to `"USD"` when omitted
+  (previously the field was required). Existing integrations that pass `currencyCode` are unaffected.
+```
+
 ---
 
 ## 4. Patch Releases (PATCH)
 
-Patch releases focus strictly on stabilization and maintenance:
+Patch releases focus strictly on stabilization and maintenance.
+
+### Rules
 
 - Bug fixes that restore intended behavior without mutating contract schemas.
 - Internal service refactoring that preserves existing DTO contracts and response payload structures.
 - Dependency security updates and patch bumps.
 - Performance optimizations (e.g., indexing Prisma models, adjusting Redis connection pools).
+
+### Changelog Format
+
+Group bug fixes under `### Fixed`, security hardening under `### Security`, and dependency updates under `### Changed`:
+
+```markdown
+### [1.3.1] - 2026-11-30
+
+### Fixed
+- Clip duration calculation corrected: `ffprobe` now probes the output file after the FFmpeg cut
+  instead of using the source video duration.
+- Earnings: mixed-currency totals no longer aggregated; each currency is now isolated.
+
+### Security
+- `helmet` CSP policy tightened to block inline scripts outside Swagger UI.
+- `bcrypt` upgraded from 5.x to 6.x to address upstream vulnerability.
+
+### Changed
+- `ioredis` updated from 5.3.x to 5.4.x (non-breaking patch).
+```
 
 ---
 

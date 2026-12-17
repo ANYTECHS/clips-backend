@@ -24,10 +24,10 @@
  *
  * | Input range                                    | Behaviour                             |
  * |------------------------------------------------|---------------------------------------|
- * | `salePrice < 0` or non-integer                 | Rejected by upstream validators        |
+ * | Negative, fractional, or unsafe number inputs  | `BadRequestException` thrown           |
  * | `salePrice === 0` or `royaltyBps === 0`        | Returns `0` immediately                |
- * | product fits in `Number.MAX_SAFE_INTEGER`      | Exact `number` result returned         |
- * | product exceeds `Number.MAX_SAFE_INTEGER`      | `BadRequestException` thrown           |
+ * | Exact result fits in `Number.MAX_SAFE_INTEGER` | Exact `number` result returned         |
+ * | Exact result exceeds safe integer range        | `BadRequestException` thrown           |
  */
 
 import { BadRequestException } from '@nestjs/common';
@@ -43,6 +43,8 @@ export const ROYALTY_BPS_DENOMINATOR = 10_000n;
  * Used as the ceiling for safe-integer checks after BigInt arithmetic.
  */
 const MAX_SAFE_INT_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const MAX_I128_BIGINT = (1n << 127n) - 1n;
+const MAX_ROYALTY_BPS = 10_000;
 
 /**
  * Computes `floor(salePrice * royaltyBps / 10_000)` using `BigInt` arithmetic
@@ -55,7 +57,7 @@ const MAX_SAFE_INT_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
  * @param royaltyBps - Royalty rate in basis points (0 – 10 000).
  * @returns The royalty amount in stroops, truncated toward zero.
  *
- * @throws {BadRequestException} if `salePrice` is not a non-negative integer.
+ * @throws {BadRequestException} if `salePrice` is not a non-negative safe integer.
  * @throws {BadRequestException} if the result exceeds `Number.MAX_SAFE_INTEGER`.
  *
  * @example
@@ -68,15 +70,19 @@ export function checkedRoyaltyAmount(
   salePrice: number,
   royaltyBps: number,
 ): number {
-  if (!Number.isInteger(salePrice) || salePrice < 0) {
+  if (!Number.isSafeInteger(salePrice) || salePrice < 0) {
     throw new BadRequestException(
-      `Invalid salePrice: ${salePrice}. Must be a non-negative integer.`,
+      `Invalid salePrice: ${salePrice}. Must be a non-negative safe integer.`,
     );
   }
 
-  if (!Number.isInteger(royaltyBps) || royaltyBps < 0) {
+  if (
+    !Number.isSafeInteger(royaltyBps) ||
+    royaltyBps < 0 ||
+    royaltyBps > MAX_ROYALTY_BPS
+  ) {
     throw new BadRequestException(
-      `Invalid royaltyBps: ${royaltyBps}. Must be a non-negative integer.`,
+      `Invalid royaltyBps: ${royaltyBps}. Must be an integer between 0 and ${MAX_ROYALTY_BPS}.`,
     );
   }
 
@@ -99,6 +105,65 @@ export function checkedRoyaltyAmount(
 }
 
 /**
+ * Computes a royalty from an exact Soroban-sized amount without converting
+ * the amount through JavaScript's imprecise `number` representation.
+ */
+export function checkedRoyaltyAmountBigInt(
+  salePrice: bigint,
+  royaltyBps: number,
+): bigint {
+  if (salePrice < 0n || salePrice > MAX_I128_BIGINT) {
+    throw new BadRequestException(
+      'salePrice must fit in the non-negative i128 range.',
+    );
+  }
+  if (
+    !Number.isSafeInteger(royaltyBps) ||
+    royaltyBps < 0 ||
+    royaltyBps > MAX_ROYALTY_BPS
+  ) {
+    throw new BadRequestException(
+      `Invalid royaltyBps: ${royaltyBps}. Must be an integer between 0 and ${MAX_ROYALTY_BPS}.`,
+    );
+  }
+
+  const amount = (salePrice * BigInt(royaltyBps)) / ROYALTY_BPS_DENOMINATOR;
+  if (amount < 0n || amount > salePrice) {
+    throw new BadRequestException('Royalty amount is outside the sale price.');
+  }
+  return amount;
+}
+
+/**
+ * Converts an exact non-negative fee ratio to integer basis points,
+ * truncating toward zero. Inputs and the resulting BPS must be safe integers.
+ */
+export function checkedRatioToBps(
+  numerator: number,
+  denominator: number,
+): number {
+  if (!Number.isSafeInteger(numerator) || numerator < 0) {
+    throw new BadRequestException(
+      `Invalid numerator: ${numerator}. Must be a non-negative safe integer.`,
+    );
+  }
+  if (!Number.isSafeInteger(denominator) || denominator <= 0) {
+    throw new BadRequestException(
+      `Invalid denominator: ${denominator}. Must be a positive safe integer.`,
+    );
+  }
+
+  const result =
+    (BigInt(numerator) * ROYALTY_BPS_DENOMINATOR) / BigInt(denominator);
+  if (result > BigInt(MAX_ROYALTY_BPS)) {
+    throw new BadRequestException(
+      `BPS ratio (${result}) exceeds the protocol maximum of ${MAX_ROYALTY_BPS}.`,
+    );
+  }
+  return Number(result);
+}
+
+/**
  * Adds two basis-point values and ensures the sum does not overflow a safe
  * integer. In practice BPS values are small (≤ 10 000 each), but the check
  * is included for completeness and future-proofing.
@@ -111,14 +176,14 @@ export function checkedRoyaltyAmount(
  *   or if the sum exceeds `Number.MAX_SAFE_INTEGER`.
  */
 export function checkedBpsAdd(a: number, b: number): number {
-  if (!Number.isInteger(a) || a < 0) {
+  if (!Number.isSafeInteger(a) || a < 0) {
     throw new BadRequestException(
-      `Invalid bps value: ${a}. Must be a non-negative integer.`,
+      `Invalid bps value: ${a}. Must be a non-negative safe integer.`,
     );
   }
-  if (!Number.isInteger(b) || b < 0) {
+  if (!Number.isSafeInteger(b) || b < 0) {
     throw new BadRequestException(
-      `Invalid bps value: ${b}. Must be a non-negative integer.`,
+      `Invalid bps value: ${b}. Must be a non-negative safe integer.`,
     );
   }
 
@@ -152,13 +217,13 @@ export function checkedBpsAdd(a: number, b: number): number {
  * checkedDivide(-100, 10);            // → throws BadRequestException (negative dividend)
  */
 export function checkedDivide(dividend: number, divisor: number): number {
-  if (!Number.isInteger(dividend) || dividend < 0) {
+  if (!Number.isSafeInteger(dividend) || dividend < 0) {
     throw new BadRequestException(
-      `Invalid dividend: ${dividend}. Must be a non-negative integer.`,
+      `Invalid dividend: ${dividend}. Must be a non-negative safe integer.`,
     );
   }
 
-  if (!Number.isInteger(divisor) || divisor <= 0) {
+  if (!Number.isSafeInteger(divisor) || divisor <= 0) {
     throw new BadRequestException(
       `Invalid divisor: ${divisor}. Must be a positive integer (> 0).`,
     );
@@ -195,15 +260,15 @@ export function checkedDivide(dividend: number, divisor: number): number {
  * checkedSubtract(-50, 10);    // → throws BadRequestException (negative minuend)
  */
 export function checkedSubtract(minuend: number, subtrahend: number): number {
-  if (!Number.isInteger(minuend) || minuend < 0) {
+  if (!Number.isSafeInteger(minuend) || minuend < 0) {
     throw new BadRequestException(
-      `Invalid minuend: ${minuend}. Must be a non-negative integer.`,
+      `Invalid minuend: ${minuend}. Must be a non-negative safe integer.`,
     );
   }
 
-  if (!Number.isInteger(subtrahend) || subtrahend < 0) {
+  if (!Number.isSafeInteger(subtrahend) || subtrahend < 0) {
     throw new BadRequestException(
-      `Invalid subtrahend: ${subtrahend}. Must be a non-negative integer.`,
+      `Invalid subtrahend: ${subtrahend}. Must be a non-negative safe integer.`,
     );
   }
 
@@ -241,15 +306,15 @@ export function checkedSubtract(minuend: number, subtrahend: number): number {
  * checkedMultiply(0, 500);      // → 0
  */
 export function checkedMultiply(a: number, b: number): number {
-  if (!Number.isInteger(a) || a < 0) {
+  if (!Number.isSafeInteger(a) || a < 0) {
     throw new BadRequestException(
-      `Invalid first operand: ${a}. Must be a non-negative integer.`,
+      `Invalid first operand: ${a}. Must be a non-negative safe integer.`,
     );
   }
 
-  if (!Number.isInteger(b) || b < 0) {
+  if (!Number.isSafeInteger(b) || b < 0) {
     throw new BadRequestException(
-      `Invalid second operand: ${b}. Must be a non-negative integer.`,
+      `Invalid second operand: ${b}. Must be a non-negative safe integer.`,
     );
   }
 

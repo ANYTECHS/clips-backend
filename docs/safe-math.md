@@ -22,13 +22,15 @@ const result = (salePrice * royaltyBps) / 10_000;
 // IEEE-754 silently corrupts this to an incorrect value
 ```
 
-### Integer Overflow (Hypothetical in u128 contracts)
+### Values outside JavaScript's safe integer range
 
-While Soroban contracts use u128 for storage, the backend receives these values as JavaScript `number` types after XDR deserialization. If a contract's calculated value exceeds `Number.MAX_SAFE_INTEGER`, it cannot be reliably represented or manipulated in JavaScript.
+Contract amounts can exceed JavaScript's safe integer range. Such amounts must
+remain `bigint` values; converting them to `number` can silently change the
+amount before a payout or API response is prepared.
 
 ## Solution: BigInt-Based Checked Arithmetic
 
-All intermediate multiplications and divisions in royalty calculations are performed with `BigInt`, which has arbitrary precision. The result is only converted back to `number` after all safe-integer checks pass.
+All intermediate multiplications and divisions in royalty calculations are performed with `BigInt`, which has arbitrary precision. Number-based APIs accept only safe integers; exact Soroban `i128` amounts remain `bigint` throughout payout calculations.
 
 ### Core Functions
 
@@ -36,20 +38,30 @@ Located in `src/common/helpers/safe-math.helper.ts`:
 
 #### `checkedRoyaltyAmount(salePrice: number, royaltyBps: number): number`
 
-Computes `floor(salePrice * royaltyBps / 10_000)` using BigInt arithmetic.
+Computes `floor(salePrice * royaltyBps / 10_000)` using `BigInt` arithmetic.
 
 - **Mirrors Soroban semantics:** Uses floor (truncation toward zero) division to match on-chain calculations exactly.
-- **Overflow protection:** Throws `BadRequestException` if the result exceeds `Number.MAX_SAFE_INTEGER`.
-- **Input validation:** Rejects negative or non-integer inputs.
+- **Range protection:** Rejects unsafe number inputs and throws if the exact result cannot be represented safely.
+- **Input validation:** Rejects negative, fractional, unsafe-integer inputs, and rates outside 0–10,000 BPS.
 
 **Example:**
+
 ```typescript
 // 100 XLM at 10% royalty (1000 bps)
 checkedRoyaltyAmount(100_000_000, 1000); // → 10_000_000 stroops
 
-// Overflow protection
+// Unsafe number input is rejected rather than rounded
 checkedRoyaltyAmount(Number.MAX_SAFE_INTEGER + 1, 10_000); // → throws BadRequestException
 ```
+
+#### `checkedRoyaltyAmountBigInt(salePrice: bigint, royaltyBps: number): bigint`
+
+Computes the same truncated royalty while preserving exact Soroban `i128` amounts. It rejects negative amounts, values above the signed `i128` maximum, invalid rates, and any result outside the sale amount. This is used when amounts must remain exact beyond JavaScript's safe-number range.
+
+#### `checkedRatioToBps(numerator: number, denominator: number): number`
+
+Converts an exact fee ratio into integer basis points using `BigInt` multiplication and division. Both inputs must be safe non-negative integers and the denominator must be positive. The result is truncated to match integer royalty arithmetic.
+Ratios above the 10,000 BPS protocol maximum are rejected.
 
 #### `checkedDivide(dividend: number, divisor: number): number`
 
@@ -60,10 +72,11 @@ Performs safe division with explicit divide-by-zero protection.
 - **Overflow protection:** Throws if the result exceeds `Number.MAX_SAFE_INTEGER`.
 
 **Example:**
+
 ```typescript
-checkedDivide(100_000_000, 10_000);     // → 10_000
-checkedDivide(100, 0);                  // → throws (divide by zero)
-checkedDivide(99, 10);                  // → 9 (floor division)
+checkedDivide(100_000_000, 10_000); // → 10_000
+checkedDivide(100, 0); // → throws (divide by zero)
+checkedDivide(99, 10); // → 9 (floor division)
 ```
 
 #### `checkedSubtract(minuend: number, subtrahend: number): number`
@@ -75,9 +88,10 @@ Performs safe subtraction with underflow and overflow protection.
 - **Overflow protection:** Throws if the result exceeds `Number.MAX_SAFE_INTEGER`.
 
 **Example:**
+
 ```typescript
-checkedSubtract(1000, 200);  // → 800
-checkedSubtract(100, 150);   // → throws (underflow)
+checkedSubtract(1000, 200); // → 800
+checkedSubtract(100, 150); // → throws (underflow)
 ```
 
 #### `checkedMultiply(a: number, b: number): number`
@@ -88,9 +102,10 @@ Performs safe multiplication with overflow protection.
 - **Overflow protection:** Throws if the product exceeds `Number.MAX_SAFE_INTEGER`.
 
 **Example:**
+
 ```typescript
-checkedMultiply(1000, 2000);  // → 2_000_000
-checkedMultiply(100_000_000, 100_000_000);  // → throws (overflow)
+checkedMultiply(1000, 2000); // → 2_000_000
+checkedMultiply(100_000_000, 100_000_000); // → throws (overflow)
 ```
 
 #### `checkedBpsAdd(a: number, b: number): number`
@@ -119,13 +134,11 @@ calculateRoyaltyAmount(salePrice: number, royaltyBps: number): number {
 
 **File:** `src/nft/batch-royalty.service.ts`
 
-Percentage calculations for batch royalty info use safe division:
+Ratio calculations for batch royalty info use checked integer arithmetic:
 
 ```typescript
-const percentage = checkedDivide(
-  Math.floor((item.fee_numerator / item.fee_denominator) * 10000),
-  100,
-) / 100;
+const percentage =
+  checkedRatioToBps(item.fee_numerator, item.fee_denominator) / 100;
 ```
 
 ### 3. Configuration Validation
@@ -138,7 +151,8 @@ Royalty basis-point environment variables are validated at startup to prevent in
 
 All safe-math functions throw `BadRequestException` (NestJS HTTP 400) on error:
 
-- **Input validation:** Non-integer or negative values
+- **Input validation:** Fractional, negative, or unsafe integer values
+- **Royalty rate validation:** Values outside 0–10,000 BPS
 - **Divide by zero:** Divisor ≤ 0
 - **Underflow:** Subtrahend > minuend
 - **Overflow:** Result exceeds `Number.MAX_SAFE_INTEGER`
@@ -148,7 +162,7 @@ All safe-math functions throw `BadRequestException` (NestJS HTTP 400) on error:
 ```json
 {
   "statusCode": 400,
-  "message": "Royalty amount (9007199254740992) exceeds Number.MAX_SAFE_INTEGER. salePrice=9007199254740991, royaltyBps=1500.",
+  "message": "Invalid salePrice: 9007199254740992. Must be a non-negative safe integer.",
   "error": "Bad Request"
 }
 ```
@@ -158,26 +172,31 @@ All safe-math functions throw `BadRequestException` (NestJS HTTP 400) on error:
 Comprehensive unit tests in `src/common/helpers/safe-math.helper.spec.ts` cover:
 
 ### Boundary Cases
+
 - Zero inputs (both operands, single operand)
 - Maximum safe integer values
 - Values just exceeding maximum safe integer
 
 ### Precision Tests
+
 - Large sale prices at high royalty rates
 - Fractional results that floor to different values
 - Results that exactly match `Number.MAX_SAFE_INTEGER`
 
 ### Overflow Scenarios
+
 - Product/sum/result exceeding `Number.MAX_SAFE_INTEGER`
 - Divide-by-zero attempts
 - Underflow in subtraction
 
 ### Input Validation
+
 - Negative values
 - Fractional values (non-integers)
 - NaN and Infinity
 
 ### Protocol Conformance
+
 - Mirror Soroban `calculate_royalty` test cases
 - Floor division semantics
 - Basis-point denominator (10,000) correctness
@@ -186,17 +205,18 @@ Comprehensive unit tests in `src/common/helpers/safe-math.helper.spec.ts` cover:
 
 The implementation safely handles:
 
-- **Sale prices up to `Number.MAX_SAFE_INTEGER`** (≈ 9.007 × 10^15 stroops)
+- **Number-based sale prices up to `Number.MAX_SAFE_INTEGER`** (≈ 9.007 × 10^15 stroops)
+- **Exact Soroban amounts up to signed `i128` maximum** via `checkedRoyaltyAmountBigInt`
 - **Royalty rates up to 10,000 BPS** (100%)
 - **Intermediate products in BigInt** (unlimited precision during calculation)
 - **Final results capped at `Number.MAX_SAFE_INTEGER`** (≈ 9.007 × 10^15)
 
 ### Typical Limits by Scenario
 
-| Scenario | Max Safe Sale Price | Result @ 1500 BPS | Result @ 10,000 BPS |
-|----------|---------------------|-------------------|---------------------|
-| XLM-denominated (stroops) | 9 × 10^15 stroops (90M XLM) | 1.35 × 10^15 | 9 × 10^15 |
-| USD-denominated | ∞ (not constrained by BigInt) | ∞ | ∞ |
+| Scenario                               | Max Safe Sale Price         | Result @ 1500 BPS              | Result @ 10,000 BPS            |
+| -------------------------------------- | --------------------------- | ------------------------------ | ------------------------------ |
+| Number-based XLM-denominated (stroops) | 9 × 10^15 stroops (90M XLM) | 1.35 × 10^15                   | 9 × 10^15                      |
+| Exact integer amount in Soroban `i128` | 2^127 − 1 smallest units    | Calculated exactly with BigInt | Calculated exactly with BigInt |
 
 ## Documentation & API Contract
 
@@ -205,18 +225,18 @@ The implementation safely handles:
 Royalty calculation endpoints document:
 
 - **Parameters:**
-  - `salePrice`: Non-negative integer, required
+  - `salePrice`: Non-negative safe integer, required for number-based endpoints
   - `royaltyBps`: Non-negative integer (0-1500), required
 
 - **Responses:**
   - `200 OK`: Calculated royalty amount (safe integer)
-  - `400 Bad Request`: Validation error (input validation or overflow)
+  - `400 Bad Request`: Validation error (input range, rate, or result)
   - `500 Internal Server Error`: Unexpected contract errors
 
 - **Error Codes:**
-  - `INVALID_SALE_PRICE`: Sale price is not a non-negative integer
+  - `INVALID_SALE_PRICE`: Sale price is negative, fractional, or outside the safe integer range
   - `INVALID_ROYALTY_BPS`: Royalty BPS is outside valid range or not an integer
-  - `OVERFLOW`: Result exceeds `Number.MAX_SAFE_INTEGER`
+  - `OVERFLOW`: An exact result cannot be represented in the requested numeric format
 
 ### Example Endpoint Documentation
 
@@ -253,11 +273,13 @@ estimateRoyalty(@Body() dto: EstimateRoyaltyDto): { royaltyAmount: number } {
 If your code performs royalty calculations, migrate to safe functions:
 
 **Before:**
+
 ```typescript
 const royalty = (salePrice * royaltyBps) / 10_000;
 ```
 
 **After:**
+
 ```typescript
 import { checkedRoyaltyAmount } from '../common/helpers/safe-math.helper';
 const royalty = checkedRoyaltyAmount(salePrice, royaltyBps);
@@ -266,14 +288,19 @@ const royalty = checkedRoyaltyAmount(salePrice, royaltyBps);
 ### For Percentage Calculations
 
 **Before:**
+
 ```typescript
 const percentage = ((numerator / denominator) * 100).toFixed(2);
 ```
 
 **After:**
+
 ```typescript
 import { checkedDivide } from '../common/helpers/safe-math.helper';
-const percentage = (checkedDivide(numerator, denominator) * 100 / 100).toFixed(2);
+const percentage = (
+  (checkedDivide(numerator, denominator) * 100) /
+  100
+).toFixed(2);
 ```
 
 ## Future Considerations

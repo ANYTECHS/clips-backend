@@ -30,6 +30,10 @@ import {
   RoyaltyPaidEventResponse,
 } from './dto/prepare-transfer.dto';
 import { ContractPauseService } from '../blockchain/contract-pause.service';
+import {
+  checkedBpsAdd,
+  checkedRoyaltyAmountBigInt,
+} from '../common/helpers/safe-math.helper';
 
 /**
  * A single royalty recipient entry.
@@ -309,6 +313,7 @@ export class NftService {
 
     const existingRecipient =
       this.royaltyRecipients.get(tokenId) ?? currentRecipient ?? null;
+    const existingRecipient = this.royaltyRecipients.get(tokenId);
     if (
       existingRecipient &&
       currentRecipient &&
@@ -428,12 +433,12 @@ export class NftService {
     }
     let totalBps = 0;
     for (const r of royalties) {
-      if (!Number.isInteger(r.bps) || r.bps < 0) {
+      if (!Number.isSafeInteger(r.bps) || r.bps < 0) {
         throw new BadRequestException(
           `Invalid royalty BPS for ${r.label ?? 'recipient'}: ${r.bps}. Must be a non-negative integer.`,
         );
       }
-      totalBps += r.bps;
+      totalBps = checkedBpsAdd(totalBps, r.bps);
     }
     if (totalBps > 10000) {
       throw new BadRequestException(
@@ -489,12 +494,31 @@ export class NftService {
   ): RoyaltyBreakdownResponse & { sellerProceeds: string } {
     const platformBps = this.config.platformRoyaltyBps;
     const platformWallet = this.config.platformWallet;
+    const totalBps = checkedBpsAdd(creatorBps, platformBps);
+    if (totalBps > 10_000) {
+      throw new BadRequestException(
+        `Combined royalty (${totalBps} bps) exceeds the protocol maximum of 10000.`,
+      );
+    }
 
     const creatorRoyaltyAmount =
       (salePriceBigInt * BigInt(creatorBps)) / 10000n;
     const platformRoyaltyAmount =
       (salePriceBigInt * BigInt(platformBps)) / 10000n;
+    const creatorRoyaltyAmount = checkedRoyaltyAmountBigInt(
+      salePriceBigInt,
+      creatorBps,
+    );
+    const platformRoyaltyAmount = checkedRoyaltyAmountBigInt(
+      salePriceBigInt,
+      platformBps,
+    );
     const totalRoyaltyAmount = creatorRoyaltyAmount + platformRoyaltyAmount;
+    if (totalRoyaltyAmount > salePriceBigInt) {
+      throw new BadRequestException(
+        'Combined royalty amount exceeds the sale price.',
+      );
+    }
     const sellerProceeds = salePriceBigInt - totalRoyaltyAmount;
 
     return {
@@ -619,8 +643,13 @@ export class NftService {
       throw new BadRequestException('Royalty bps values must be non-negative.');
     }
     if (this.config.creatorRoyaltyBps + platformBps > 10000) {
+    const totalBps = checkedBpsAdd(
+      this.config.creatorRoyaltyBps,
+      this.getPlatformRoyaltyBps(),
+    );
+    if (totalBps > 10_000) {
       throw new BadRequestException(
-        `Total royalty BPS (${this.config.creatorRoyaltyBps + platformBps}) exceeds protocol maximum of 10000.`,
+        `Total royalty BPS (${totalBps}) exceeds protocol maximum of 10000.`,
       );
     }
   }

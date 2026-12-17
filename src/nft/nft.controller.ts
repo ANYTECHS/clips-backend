@@ -156,6 +156,7 @@ import { ClaimRoyaltyService } from './claim-royalty.service';
 import { RoyaltyClaimHistoryService } from './royalty-claim-history.service';
 import { PrepareContractPauseDto } from './dto/prepare-mint.dto';
 import { maskAddress } from '@clipcash/shared';
+import { checkedBpsAdd } from '../common/helpers/safe-math.helper';
 import {
   UpdateRoyaltyRecipientDto,
   UpdateRoyaltyRecipientResponseDto,
@@ -1402,7 +1403,10 @@ export class NftController {
         recipient: s.recipient,
         bps: s.royaltyBps,
       })),
-      totalBps: shares.reduce((sum, s) => sum + s.royaltyBps, 0),
+      totalBps: shares.reduce(
+        (sum, share) => checkedBpsAdd(sum, share.royaltyBps),
+        0,
+      ),
     };
   }
 
@@ -2765,7 +2769,7 @@ export class NftController {
   @ApiOperation({
     summary: 'Claim accumulated royalties for an NFT',
     description:
-      'Builds an unsigned Soroban `claim_royalties(token_id, asset)` transaction XDR. ' +
+      'Builds an unsigned Soroban `claim_royalties(token_id)` transaction XDR. ' +
       'Checks the on-chain claimable balance first — returns 400 when there is nothing to claim. ' +
       'The recipient must sign and submit the returned XDR. On-chain execution transfers the ' +
       'full accrued amount, resets the balance to zero, and emits a `RoyaltyClaimed` event.',

@@ -5,6 +5,7 @@
 The Royalty Claim API allows creators and authorized royalty recipients to query and claim accumulated royalties from NFTs minted on the Soroban network. This implementation addresses GitHub issues #839 and #840.
 
 **Related Issues:**
+
 - #839: Add Royalty Claim Function for Creators
 - #840: Paginated royalty claim history for an NFT
 
@@ -35,10 +36,10 @@ The Royalty Claim API allows creators and authorized royalty recipients to query
 
 **Query Parameters:**
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `recipient` | string | No | Royalty recipient wallet address (defaults to authenticated user's wallet) |
-| `assetContractId` | string | No | Soroban Asset Contract (SAC) address. Defaults to native XLM. |
+| Parameter         | Type   | Required | Description                                                                |
+| ----------------- | ------ | -------- | -------------------------------------------------------------------------- |
+| `recipient`       | string | No       | Royalty recipient wallet address (defaults to authenticated user's wallet) |
+| `assetContractId` | string | No       | Soroban Asset Contract (SAC) address. Defaults to native XLM.              |
 
 **Request Example:**
 
@@ -64,23 +65,23 @@ curl -X GET \
 
 **Response Fields:**
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `tokenId` | integer | The NFT token ID |
-| `recipient` | string | The royalty recipient wallet address |
+| Field              | Type    | Description                                                        |
+| ------------------ | ------- | ------------------------------------------------------------------ |
+| `tokenId`          | integer | The NFT token ID                                                   |
+| `recipient`        | string  | The royalty recipient wallet address                               |
 | `claimableBalance` | integer | Balance in stroops (smallest XLM unit; 1 XLM = 10,000,000 stroops) |
-| `claimableAmount` | number | Balance in XLM or other asset |
-| `asset` | string | Asset identifier (`native` for XLM or SAC contract ID) |
-| `canClaim` | boolean | Whether the balance is non-zero and can be claimed |
-| `network` | string | Stellar network (`testnet`, `mainnet`, etc.) |
+| `claimableAmount`  | number  | Balance in XLM or other asset                                      |
+| `asset`            | string  | Asset identifier (`native` for XLM or SAC contract ID)             |
+| `canClaim`         | boolean | Whether the balance is non-zero and can be claimed                 |
+| `network`          | string  | Stellar network (`testnet`, `mainnet`, etc.)                       |
 
 **Error Responses:**
 
-| Status | Error | Reason |
-|--------|-------|--------|
-| **400** | `BadRequestException` | Invalid token ID or wallet address format |
-| **401** | `UnauthorizedException` | Missing or invalid JWT token |
-| **404** | `NotFoundException` | Token not found or no royalty data |
+| Status  | Error                         | Reason                                                 |
+| ------- | ----------------------------- | ------------------------------------------------------ |
+| **400** | `BadRequestException`         | Invalid token ID or wallet address format              |
+| **401** | `UnauthorizedException`       | Missing or invalid JWT token                           |
+| **404** | `NotFoundException`           | Token not found or no royalty data                     |
 | **503** | `ServiceUnavailableException` | Soroban RPC circuit breaker is open (temporary outage) |
 
 **Error Response Example (400):**
@@ -114,10 +115,10 @@ curl -X GET \
 
 **Request Fields:**
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `walletAddress` | string | Yes | Recipient's Stellar wallet address |
-| `assetContractId` | string | No | Soroban Asset Contract address. Defaults to native XLM. |
+| Field             | Type   | Required | Description                                             |
+| ----------------- | ------ | -------- | ------------------------------------------------------- |
+| `walletAddress`   | string | Yes      | Recipient's Stellar wallet address                      |
+| `assetContractId` | string | No       | Soroban Asset Contract address. Defaults to native XLM. |
 
 **Request Example:**
 
@@ -138,7 +139,7 @@ curl -X POST \
   "tokenId": 42,
   "xdr": "AAAAAgAAAABbxulHkwI6mW6yJ0V9yIyHKu...[truncated base64 XDR]...AAAA",
   "recipient": "GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3",
-  "claimableBalance": 5000000,
+  "claimableBalance": "5000000",
   "contractId": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEU4",
   "network": "testnet"
 }
@@ -146,14 +147,14 @@ curl -X POST \
 
 **Response Fields:**
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `tokenId` | integer | The NFT token ID |
-| `xdr` | string | Unsigned Soroban transaction XDR (base64-encoded) |
-| `recipient` | string | Royalty recipient wallet address |
-| `claimableBalance` | integer | Amount being claimed (in stroops) |
-| `contractId` | string | Soroban NFT contract address |
-| `network` | string | Stellar network identifier |
+| Field              | Type    | Description                                                                                   |
+| ------------------ | ------- | --------------------------------------------------------------------------------------------- |
+| `tokenId`          | integer | The NFT token ID                                                                              |
+| `xdr`              | string  | Unsigned Soroban transaction XDR (base64-encoded)                                             |
+| `recipient`        | string  | Royalty recipient wallet address                                                              |
+| `claimableBalance` | string  | Exact amount being claimed in stroops, encoded as a decimal string to preserve large balances |
+| `contractId`       | string  | Soroban NFT contract address                                                                  |
+| `network`          | string  | Stellar network identifier                                                                    |
 
 **Frontend Implementation Steps:**
 
@@ -170,14 +171,14 @@ curl -X POST \
 
 **Error Responses:**
 
-| Status | Error | Reason |
-|--------|-------|--------|
-| **400** | `BadRequestException` | No claimable royalties, invalid wallet address, or clip not yet minted |
-| **401** | `UnauthorizedException` | Missing or invalid JWT token |
-| **403** | `ForbiddenException` | Caller does not own the clip or is not authorized to claim |
-| **404** | `NotFoundException` | Clip not found |
-| **409** | `ConflictException` | Token not yet minted or contract deployment pending |
-| **503** | `ServiceUnavailableException` | Soroban RPC temporarily unavailable (circuit breaker open) |
+| Status  | Error                         | Reason                                                                 |
+| ------- | ----------------------------- | ---------------------------------------------------------------------- |
+| **400** | `BadRequestException`         | No claimable royalties, invalid wallet address, or clip not yet minted |
+| **401** | `UnauthorizedException`       | Missing or invalid JWT token                                           |
+| **403** | `ForbiddenException`          | Caller does not own the clip or is not authorized to claim             |
+| **404** | `NotFoundException`           | Clip not found                                                         |
+| **409** | `ConflictException`           | Token not yet minted or contract deployment pending                    |
+| **503** | `ServiceUnavailableException` | Soroban RPC temporarily unavailable (circuit breaker open)             |
 
 **Error Response Example (400 - No Claimable Balance):**
 
@@ -240,10 +241,10 @@ curl -X POST \
 
 **Query Parameters:**
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `page` | integer | 1 | Page number (1-indexed) |
-| `limit` | integer | 50 | Results per page (max 500) |
+| Parameter | Type    | Default | Description                |
+| --------- | ------- | ------- | -------------------------- |
+| `page`    | integer | 1       | Page number (1-indexed)    |
+| `limit`   | integer | 50      | Results per page (max 500) |
 
 **Response:**
 
@@ -323,12 +324,12 @@ await claimRoyalties(tokenId, platformWallet);
 
 ### Endpoint mapping (Issue #1331)
 
-| Operation | Endpoint |
-|-----------|----------|
-| Read royalty splits | `GET /nfts/:id/royalties` |
-| Set royalty recipient and basis points | `POST /nfts/:id/royalties` |
-| Read claimable balance | `GET /nfts/:id/claim-royalties` |
-| Build the unsigned claim transaction | `POST /nfts/:id/claim-royalties` |
+| Operation                              | Endpoint                         |
+| -------------------------------------- | -------------------------------- |
+| Read royalty splits                    | `GET /nfts/:id/royalties`        |
+| Set royalty recipient and basis points | `POST /nfts/:id/royalties`       |
+| Read claimable balance                 | `GET /nfts/:id/claim-royalties`  |
+| Build the unsigned claim transaction   | `POST /nfts/:id/claim-royalties` |
 
 All four are documented in Swagger under the `NFTs` tag. The token ID is a `u32` on-chain, and the backend encodes it that way for both `claim_royalties` and `get_claimable_royalties`. The royalty asset is configured on the contract (`set_royalty_asset`), so the contract calls take no asset argument; `assetContractId` is still accepted by the API and only labels the response.
 
@@ -336,11 +337,11 @@ All four are documented in Swagger under the `NFTs` tag. The token ID is a `u32`
 
 All Soroban RPC calls are protected by a circuit breaker with these settings:
 
-| Setting | Value | Purpose |
-|---------|-------|---------|
+| Setting           | Value                  | Purpose                            |
+| ----------------- | ---------------------- | ---------------------------------- |
 | Failure Threshold | 5 consecutive failures | Trips circuit after 5 RPC failures |
-| Recovery Timeout | 30 seconds | Time before attempting recovery |
-| Sampling Duration | 60 seconds | Window for counting failures |
+| Recovery Timeout  | 30 seconds             | Time before attempting recovery    |
+| Sampling Duration | 60 seconds             | Window for counting failures       |
 
 When the circuit is open, API returns **503 Service Unavailable**.
 
@@ -443,8 +444,8 @@ const balanceResponse = await fetch(
   `https://api.example.com/nfts/42/claim-royalties?recipient=${walletAddress}`,
   {
     method: 'GET',
-    headers: { Authorization: `Bearer ${jwtToken}` }
-  }
+    headers: { Authorization: `Bearer ${jwtToken}` },
+  },
 );
 
 const balance = await balanceResponse.json();
@@ -456,13 +457,13 @@ const claimResponse = await fetch(
   {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${jwtToken}`,
-      'Content-Type': 'application/json'
+      Authorization: `Bearer ${jwtToken}`,
+      'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      walletAddress: walletAddress
-    })
-  }
+      walletAddress: walletAddress,
+    }),
+  },
 );
 
 const { xdr } = await claimResponse.json();
@@ -472,7 +473,7 @@ const StellarSdk = require('@stellar/stellar-sdk');
 const keypair = StellarSdk.Keypair.fromSecret(userSecret);
 const tx = StellarSdk.TransactionBuilder.fromXDR(
   xdr,
-  'Test SDF Network ; September 2015'
+  'Test SDF Network ; September 2015',
 );
 const signedTx = tx.sign(keypair);
 
@@ -486,9 +487,9 @@ console.log('Claim submitted:', result.id);
 
 ```javascript
 // Token 42 has two royalty recipients
-const royalties = await fetch(
-  `https://api.example.com/nfts/42/royalties`
-).then(r => r.json());
+const royalties = await fetch(`https://api.example.com/nfts/42/royalties`).then(
+  (r) => r.json(),
+);
 
 console.log(royalties.shares);
 // Output:
@@ -538,16 +539,19 @@ npm run test:contract -- test/claim-royalties.e2e-spec.ts
 ## Migration & Rollout
 
 ### Phase 1: Development
+
 - ✅ Implement core functionality
 - ✅ Add comprehensive tests
 - ✅ Security review
 
 ### Phase 2: Testnet
+
 - Deploy to Soroban testnet
 - Run load testing
 - Verify with test creators
 
 ### Phase 3: Mainnet
+
 - Deploy to mainnet with monitoring
 - Enable gradual rollout
 - Monitor event emission

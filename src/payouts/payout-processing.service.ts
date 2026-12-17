@@ -243,7 +243,7 @@ export class PayoutProcessingService {
       this.logger.log(`Payout ${payoutId} completed. Transaction hash: ${txHash}`);
 
       // Invalidate earnings cache since availableBalance changed
-      await this.earningsService.invalidateUserEarningsCache(payout.userId);
+      await this.earningsService.invalidateUserEarningsCache(payout.user.id);
 
       void this.payoutReceiptService.generateAndSendReceipt({
         payoutId: completePayoutData.id,
@@ -307,8 +307,7 @@ export class PayoutProcessingService {
       await this.prisma.payout.update({
         where: { id: payoutId },
         data: {
-          status: shouldRetry ? 'pending_retry' : 'failed',
-          status: PAYOUT_STATUSES.FAILED,
+          status: shouldRetry ? 'pending_retry' : PAYOUT_STATUSES.FAILED,
           retryCount: newRetryCount,
           lastAttemptAt: new Date(),
           failureReason: failureReason.slice(0, 1000),
