@@ -5,6 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
+import { STELLAR_TX_HASH_REGEX } from '@clipcash/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarService } from '../stellar/stellar.service';
 import {
@@ -168,7 +169,7 @@ export class TransactionConfirmationService {
 
   private normalizeHash(hash: string): string {
     const trimmed = (hash ?? '').trim().toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(trimmed)) {
+    if (!STELLAR_TX_HASH_REGEX.test(trimmed)) {
       throw new BadRequestException(
         'Transaction hash must be a 64-character hex string',
       );

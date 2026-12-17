@@ -1,11 +1,17 @@
 import {
+  activePayoutMethodWhere,
+  activeWalletWhere,
   buildPaginationArgs,
   clipListSelect,
+  clipOwnerInclude,
+  clipOwnerWhere,
   normalizePagination,
   paginateQuery,
   payoutDetailSelect,
   payoutListSelect,
   userEarningsWhere,
+  userEarningsWhereFor,
+  userPayoutWhere,
 } from './query-helpers';
 
 describe('query-helpers (Issue #1237)', () => {
@@ -60,6 +66,57 @@ describe('query-helpers (Issue #1237)', () => {
     it('exposes a clip list select without broad includes', () => {
       expect(clipListSelect).toHaveProperty('id');
       expect(clipListSelect).not.toHaveProperty('video');
+    });
+  });
+
+  describe('ownership filter helpers (Issue #1532)', () => {
+    it('builds the clip owner filter and merges extra conditions', () => {
+      expect(clipOwnerWhere(7)).toEqual({ video: { userId: 7 } });
+      expect(clipOwnerWhere(7, { id: { in: [1, 2] } })).toEqual({
+        video: { userId: 7 },
+        id: { in: [1, 2] },
+      });
+    });
+
+    it('merges extra conditions into the user earnings filter', () => {
+      expect(userEarningsWhereFor(7)).toEqual(userEarningsWhere(7));
+      expect(userEarningsWhereFor(7, { isAnomaly: false })).toEqual({
+        clip: { video: { userId: 7 } },
+        deletedAt: null,
+        isAnomaly: false,
+      });
+    });
+
+    it('builds the payout owner filter and merges extra conditions', () => {
+      expect(userPayoutWhere(7)).toEqual({ userId: 7, deletedAt: null });
+      expect(userPayoutWhere(7, { id: 3, status: 'pending' })).toEqual({
+        userId: 7,
+        deletedAt: null,
+        id: 3,
+        status: 'pending',
+      });
+    });
+
+    it('builds active wallet / payout method filters', () => {
+      expect(activeWalletWhere(7)).toEqual({ userId: 7, deletedAt: null });
+      expect(activeWalletWhere(7, { chain: 'stellar' })).toEqual({
+        userId: 7,
+        deletedAt: null,
+        chain: 'stellar',
+      });
+      expect(activePayoutMethodWhere(7)).toEqual({
+        userId: 7,
+        deletedAt: null,
+      });
+      expect(activePayoutMethodWhere(7, { isDefault: true })).toEqual({
+        userId: 7,
+        deletedAt: null,
+        isDefault: true,
+      });
+    });
+
+    it('exposes the canonical clip owner include', () => {
+      expect(clipOwnerInclude).toEqual({ video: { select: { userId: true } } });
     });
   });
 });

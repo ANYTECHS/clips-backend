@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CurrencyService } from '../common/services/currency.service';
 import { EarningsCacheService } from './earnings-cache.service';
+import { clipOwnerInclude, userEarningsWhere } from '../prisma/query-helpers';
 
 export interface UserEarningsSummary {
   totalEarned: number;
@@ -47,7 +48,7 @@ export class EarningsService {
     const client = tx ?? this.prisma;
 
     const totalEarnings = await client.earning.aggregate({
-      where: { clip: { video: { userId } }, deletedAt: null },
+      where: userEarningsWhere(userId),
       _sum: { amountInBaseCurrency: true },
     });
 
@@ -95,7 +96,7 @@ export class EarningsService {
 
   async getUserTotalEarningsFromDb(userId: number): Promise<number> {
     const totalEarnings = await this.prisma.earning.aggregate({
-      where: { clip: { video: { userId } }, deletedAt: null },
+      where: userEarningsWhere(userId),
       _sum: { amountInBaseCurrency: true },
     });
     return totalEarnings._sum.amountInBaseCurrency ?? 0;
@@ -150,7 +151,7 @@ export class EarningsService {
 
     const clip = await this.prisma.clip.findUnique({
       where: { id: data.clipId },
-      include: { video: { select: { userId: true } } },
+      include: clipOwnerInclude,
     });
 
     if (clip?.video?.userId) {

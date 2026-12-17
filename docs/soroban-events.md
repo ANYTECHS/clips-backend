@@ -4,27 +4,28 @@
 
 Use the same event names and capitalization at the contract boundary and in the indexed API. Soroban `topics[0]` is the event name. Put identifiers and addresses needed for filtering in subsequent topics; put amounts, metadata, configuration values, and other details in the event value. Soroban permits at most four topics, including the event name.
 
-| Event                  | Indexed topics after the name                             | Event value fields                                             |
-| ---------------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
-| `Mint`                 | `token_id`, `to_address`                                  | `metadata_uri`                                                 |
-| `Transfer`             | `token_id`, `from_address`, `to_address`                  | Optional transfer details                                      |
-| `RoyaltyUpdated`       | `token_id` when token-scoped; `recipient` when applicable | `royalty_bps`, previous and new recipient/configuration values |
-| `ConfigurationUpdated` | `config_key`, `actor`                                     | `old_value`, `new_value`                                       |
-| `MetadataRefreshed`    | `token_id`, `actor` when available                        | `metadata_uri`                                                 |
-| `Paused` / `Unpaused`  | `actor`                                                   | Optional reason                                                |
-| `Frozen` / `Unfrozen`  | `token_id`, `actor` when available                        | Optional reason                                                |
-| `Burn`                 | `token_id`, `from_address`                                | Optional burn details                                          |
-| `Refunded`             | `token_id`, `to_address`                                  | `amount`, `asset`                                               |
-| `RoyaltyPaid`          | `token_id`, `from_address`, `to_address`                  | `amount`, `asset`                                              |
-| `RoyaltyClaimed`       | `token_id`, `to_address`                                  | `amount`, `asset`                                              |
+| Event                     | Indexed topics after the name                             | Event value fields                                             |
+| ------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- |
+| `Mint`                    | `token_id`, `to_address`                                  | `metadata_uri`                                                 |
+| `Transfer`                | `token_id`, `from_address`, `to_address`                  | Optional transfer details                                      |
+| `RoyaltyUpdated`          | `token_id` when token-scoped; `recipient` when applicable | `royalty_bps`, previous and new recipient/configuration values |
+| `RoyaltyRecipientUpdated` | `token_id`                                                | `old_recipient`, `new_recipient`                               |
+| `ConfigurationUpdated`    | `config_key`, `actor`                                     | `old_value`, `new_value`                                       |
+| `MetadataRefreshed`       | `token_id`, `actor` when available                        | `metadata_uri`                                                 |
+| `Paused` / `Unpaused`     | `actor`                                                   | Optional reason                                                |
+| `Frozen` / `Unfrozen`     | `token_id`, `actor` when available                        | Optional reason                                                |
+| `Burn`                    | `token_id`, `from_address`                                | Optional burn details                                          |
+| `Refunded`                | `token_id`, `to_address`                                  | `amount`, `asset`                                              |
+| `RoyaltyPaid`             | `token_id`, `from_address`, `to_address`                  | `amount`, `asset`                                              |
+| `RoyaltyClaimed`          | `token_id`, `to_address`                                  | `amount`, `asset`                                              |
 
-Use `Paused`/`Unpaused` for contract-wide pause state and `Frozen`/`Unfrozen` for token-level freeze state. Use `RoyaltyUpdated` for royalty recipient/rate changes and `ConfigurationUpdated` for other contract configuration changes. Emit events only after the corresponding state transition succeeds.
+Use `Paused`/`Unpaused` for contract-wide pause state and `Frozen`/`Unfrozen` for token-level freeze state. Use `RoyaltyRecipientUpdated` for a token's recipient address change and `RoyaltyUpdated` for royalty-rate changes. Include `token_id` as a topic and both `old_recipient` and `new_recipient` in the value. Emit events only after the corresponding state transition succeeds. The backend also emits a Nest event named `RoyaltyRecipientUpdated` with `{ tokenId, oldRecipient, newRecipient }` when its API update path is used.
 
 The indexer preserves Soroban topics and value under the event DTO's `payload` field, and extracts common token IDs, addresses, amounts, and assets into top-level DTO fields when recognizable. Optional fields are `null` when the event does not carry that value.
 
 ## Supported event types
 
-The API and indexer recognize `Mint`, `Transfer`, `RoyaltyUpdated`, `ConfigurationUpdated`, `MetadataRefreshed`, `Paused`, `Unpaused`, `Frozen`, `Unfrozen`, `Burn`, `Refunded`, `RoyaltyPaid`, and `RoyaltyClaimed`. Event names are case-sensitive.
+The API and indexer recognize `Mint`, `Transfer`, `RoyaltyUpdated`, `RoyaltyRecipientUpdated`, `ConfigurationUpdated`, `MetadataRefreshed`, `Paused`, `Unpaused`, `Frozen`, `Unfrozen`, `Burn`, `Refunded`, `RoyaltyPaid`, and `RoyaltyClaimed`. Event names are case-sensitive.
 
 ## API
 
@@ -152,12 +153,12 @@ Poll `GET /soroban/events` (or `GET /nfts/:tokenId/events` for a single token) w
 
 Real-time clip-generation progress is pushed over the Socket.IO gateway on the `/clips` namespace. The connection must carry a valid JWT in the handshake; unauthorized sockets are disconnected before joining. On success the server replies with `connected`, and the client then receives events in its per-user room:
 
-| Event            | Payload                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `connected`      | `{ room }` — the per-user room the socket joined                                                                                                                                |
+| Event            | Payload                                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connected`      | `{ room }` — the per-user room the socket joined                                                                                                                                                      |
 | `clip.progress`  | `{ jobId, videoId, percent, progress, stage, step, currentClip? }` — `percent`/`progress` are 0–100; `stage`/`step` are one of `video_download`, `ai_analysis`, `ffmpeg_processing`, `upload`, `done` |
-| `clip.completed` | `{ jobId, videoId, clipId?, clipUrl?, thumbnail?, status }`                                                                                                                     |
-| `clip.failed`    | `{ jobId, videoId, reason, attemptsMade }`                                                                                                                                     |
+| `clip.completed` | `{ jobId, videoId, clipId?, clipUrl?, thumbnail?, status }`                                                                                                                                           |
+| `clip.failed`    | `{ jobId, videoId, reason, attemptsMade }`                                                                                                                                                            |
 
 `clip.progress` uses the same stage vocabulary as `GET /jobs/:jobId/progress`:
 `video_download`, `ai_analysis`, `ffmpeg_processing`, `upload`, and `done`.
@@ -183,3 +184,5 @@ Example `clip.progress` payload:
 ## Contract source boundary
 
 This repository contains the Soroban RPC indexer and API, but no Soroban contract source or contract-level event tests. The list above defines the event names and topic/value convention consumed by this backend. The contract implementation must emit the events and have its own tests in the repository that owns the contract source.
+
+The backend's `nft.transfer.rejected` event reports an API-side transfer rejection (including soulbound tokens); it is not a Soroban ledger event. A reverting Soroban invocation cannot persist an emitted event in the same transaction, so contract-side rejection telemetry must be emitted by an indexer or application after observing the failed invocation.

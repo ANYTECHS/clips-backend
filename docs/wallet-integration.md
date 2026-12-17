@@ -93,6 +93,16 @@ ClipCash supports a multi-chain wallet layer that lets users authenticate with a
 └──────────────────────────┘
 ```
 
+### Backend mint transaction example
+
+The standalone example at [`examples/mint-from-backend.ts`](../examples/mint-from-backend.ts)
+accepts a `clip_id` and wallet address and prints an unsigned Soroban XDR
+transaction. It uses the mint ABI and royalty extension currently used by the
+backend. `IS_SOULBOUND=true` sets the per-token soulbound flag in that extension.
+The checked-in backend does not currently include generated contract bindings
+or the Soroban contract source; see the example header before relying on ABI
+compatibility with a deployment.
+
 ### Key Design Decisions
 
 - **No private keys on the server.** All transaction signing happens in the user's browser using their own wallet extension (Freighter, Albedo, MetaMask, Phantom). The backend only builds unsigned transactions and submits already-signed ones.
@@ -104,12 +114,12 @@ ClipCash supports a multi-chain wallet layer that lets users authenticate with a
 
 ## 2. Supported Chains and Wallet Providers
 
-| Chain | Chain ID (API) | Supported Wallet Providers |
-|---|---|---|
-| Stellar | `stellar` | Freighter, Lobstr, Albedo |
-| Solana | `solana` | Phantom, Solflare, Backpack |
-| Base (EVM) | `base` | MetaMask, Coinbase Wallet, WalletConnect |
-| Ethereum (EVM) | `ethereum` | MetaMask, Coinbase Wallet, WalletConnect |
+| Chain          | Chain ID (API) | Supported Wallet Providers               |
+| -------------- | -------------- | ---------------------------------------- |
+| Stellar        | `stellar`      | Freighter, Lobstr, Albedo                |
+| Solana         | `solana`       | Phantom, Solflare, Backpack              |
+| Base (EVM)     | `base`         | MetaMask, Coinbase Wallet, WalletConnect |
+| Ethereum (EVM) | `ethereum`     | MetaMask, Coinbase Wallet, WalletConnect |
 
 > **Primary chain for NFT minting:** `stellar`. Only Stellar wallets can be used to mint clips as NFTs via Soroban smart contracts. Solana and EVM wallets are supported for identity verification and future multi-chain payout features.
 
@@ -117,17 +127,17 @@ ClipCash supports a multi-chain wallet layer that lets users authenticate with a
 
 The `type` field in `POST /wallets/connect` accepts the following string values:
 
-| Type Value | Provider | Chain |
-|---|---|---|
-| `freighter` | Freighter browser extension | stellar |
-| `albedo` | Albedo web signer | stellar |
-| `lobstr` | Lobstr mobile / extension | stellar |
-| `phantom` | Phantom browser extension | solana |
-| `solflare` | Solflare browser extension | solana |
-| `backpack` | Backpack browser extension | solana |
-| `metamask` | MetaMask browser extension | base / ethereum |
-| `coinbase` | Coinbase Wallet | base / ethereum |
-| `walletconnect` | WalletConnect protocol | base / ethereum |
+| Type Value      | Provider                    | Chain           |
+| --------------- | --------------------------- | --------------- |
+| `freighter`     | Freighter browser extension | stellar         |
+| `albedo`        | Albedo web signer           | stellar         |
+| `lobstr`        | Lobstr mobile / extension   | stellar         |
+| `phantom`       | Phantom browser extension   | solana          |
+| `solflare`      | Solflare browser extension  | solana          |
+| `backpack`      | Backpack browser extension  | solana          |
+| `metamask`      | MetaMask browser extension  | base / ethereum |
+| `coinbase`      | Coinbase Wallet             | base / ethereum |
+| `walletconnect` | WalletConnect protocol      | base / ethereum |
 
 ---
 
@@ -144,11 +154,13 @@ Before persisting a wallet or verifying any signature, the backend validates the
 - **Regex:** `/^G[A-Z2-7]{55}$/`
 
 **Valid example:**
+
 ```
 GAHJJJKMOKYE4RVPZEWZTKH5FVI4PA3VL7GK2LFNUBSGBV3RPVMVP5QQ
 ```
 
 **Invalid examples:**
+
 ```
 gahjjjkmokye...   ← lowercase prefix
 XAHJJJKMOKY...   ← wrong prefix letter
@@ -164,6 +176,7 @@ GABC...           ← too short
 - **Regex:** `/^[1-9A-HJ-NP-Za-km-z]{32,44}$/`
 
 **Valid example:**
+
 ```
 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgHkv
 ```
@@ -177,6 +190,7 @@ GABC...           ← too short
 - **Regex:** `/^0x[0-9a-fA-F]{40}$/`
 
 **Valid examples:**
+
 ```
 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045   ← EIP-55 checksummed
 0xd8da6bf26964af9d7eed9e03e53415d37aa96045   ← lowercase, also valid
@@ -242,6 +256,7 @@ Connect ClipCash wallet {unix_timestamp_seconds}
 ```
 
 **Example:**
+
 ```
 Connect ClipCash wallet 1756484785
 ```
@@ -376,7 +391,11 @@ function verifySolanaSignature(
     const pubkeyBuffer = new PublicKey(publicKey).toBytes();
     const messageBuffer = Buffer.from(signedMessage, 'utf-8');
     const signatureBuffer = Buffer.from(signature, 'base64');
-    return nacl.sign.detached.verify(messageBuffer, signatureBuffer, pubkeyBuffer);
+    return nacl.sign.detached.verify(
+      messageBuffer,
+      signatureBuffer,
+      pubkeyBuffer,
+    );
   } catch {
     return false;
   }
@@ -468,6 +487,7 @@ Frontend                    Backend API               Pinata (IPFS)       Soroba
 `POST /clips/:id/mint-prepare`
 
 The backend:
+
 1. Loads the clip and verifies ownership + minting eligibility.
 2. Uploads NFT metadata JSON to Pinata (IPFS). Metadata includes title, description, clip URL, thumbnail URL, creator address, and royalty BPS.
 3. Builds an unsigned Soroban `invokeContract` transaction targeting `SOROBAN_NFT_CONTRACT_ID`.
@@ -497,7 +517,7 @@ async function signMintTransaction(xdr: string): Promise<string> {
   const result = await albedo.tx({
     xdr,
     network: 'testnet', // or 'public'
-    submit: false,      // do NOT submit; we want the signed XDR back
+    submit: false, // do NOT submit; we want the signed XDR back
   });
   return result.signed_envelope_xdr;
 }
@@ -508,6 +528,7 @@ async function signMintTransaction(xdr: string): Promise<string> {
 `POST /clips/:id/mint-confirm`
 
 The backend:
+
 1. Decodes and validates the signed XDR (correct transaction, signatures present).
 2. Submits the transaction to the Soroban RPC (`sendTransaction`).
 3. Stores the transaction hash on `Clip.mintTxHash`.
@@ -552,15 +573,16 @@ The frontend polls this endpoint every 2–3 seconds. Once `status` becomes `"co
 
 Royalties are specified in **basis points** (BPS):
 
-| BPS Value | Percentage |
-|---|---|
-| `0` | 0% (no royalties) |
-| `250` | 2.5% |
-| `500` | 5% |
-| `1000` | 10% (default) |
-| `1500` | 15% (maximum) |
+| BPS Value | Percentage        |
+| --------- | ----------------- |
+| `0`       | 0% (no royalties) |
+| `250`     | 2.5%              |
+| `500`     | 5%                |
+| `1000`    | 10% (default)     |
+| `1500`    | 15% (maximum)     |
 
 Values above `1500` are rejected with a `400` error:
+
 ```json
 {
   "statusCode": 400,
@@ -579,6 +601,7 @@ Values above `1500` are rejected with a `400` error:
 Freighter is a Chrome/Firefox browser extension maintained by the Stellar Development Foundation. It stores the user's Stellar secret key securely and exposes a JavaScript API.
 
 **Installation check:**
+
 ```typescript
 import { isConnected } from '@stellar/freighter-api';
 
@@ -586,6 +609,7 @@ const hasFreighter = await isConnected();
 ```
 
 **Getting the public key:**
+
 ```typescript
 import { getPublicKey } from '@stellar/freighter-api';
 
@@ -595,6 +619,7 @@ const publicKey = await getPublicKey();
 ```
 
 **Signing a message (for wallet connect):**
+
 ```typescript
 import { signMessage } from '@stellar/freighter-api';
 
@@ -605,6 +630,7 @@ const { signature } = await signMessage('Connect ClipCash wallet 1756484785', {
 ```
 
 **Signing a transaction (for NFT mint):**
+
 ```typescript
 import { signTransaction } from '@stellar/freighter-api';
 
@@ -615,6 +641,7 @@ const { signedXDR } = await signTransaction(unsignedXdr, {
 ```
 
 **Network passphrases:**
+
 ```
 Testnet:  "Test SDF Network ; September 2015"
 Mainnet:  "Public Global Stellar Network ; September 2015"
@@ -625,6 +652,7 @@ Mainnet:  "Public Global Stellar Network ; September 2015"
 Albedo is a web-based signer at `albedo.link`. It does not require a browser extension — it opens in a popup window. Good for users who cannot install extensions.
 
 **Signing a message (for wallet connect):**
+
 ```typescript
 import albedo from '@albedo-link/intent';
 
@@ -637,13 +665,14 @@ const { pubkey, signature } = result;
 ```
 
 **Signing a transaction (for NFT mint, not submitting):**
+
 ```typescript
 import albedo from '@albedo-link/intent';
 
 const result = await albedo.tx({
   xdr: unsignedXdr,
-  network: 'testnet',   // or 'public'
-  submit: false,        // return signed XDR, don't auto-submit
+  network: 'testnet', // or 'public'
+  submit: false, // return signed XDR, don't auto-submit
   description: 'Mint your clip as an NFT on Stellar',
 });
 
@@ -693,7 +722,7 @@ async function waitForMintConfirmation(
     }
 
     // still "pending" — wait before next poll
-    await new Promise(resolve => setTimeout(resolve, intervalMs));
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
 
   throw new Error('Mint confirmation timed out after 30 seconds');
@@ -702,23 +731,23 @@ async function waitForMintConfirmation(
 
 ### Transaction Status Values
 
-| Status | Meaning |
-|---|---|
-| `pending` | Transaction submitted, not yet included in a ledger |
-| `confirmed` | Transaction included in a ledger; NFT exists on-chain |
-| `failed` | Transaction rejected by the network (insufficient fee, contract error, etc.) |
+| Status      | Meaning                                                                      |
+| ----------- | ---------------------------------------------------------------------------- |
+| `pending`   | Transaction submitted, not yet included in a ledger                          |
+| `confirmed` | Transaction included in a ledger; NFT exists on-chain                        |
+| `failed`    | Transaction rejected by the network (insufficient fee, contract error, etc.) |
 | `not_found` | Hash not recognised by the RPC node (may be too early; keep polling briefly) |
 
 ### Soroban RPC — `getTransaction` Response Mapping
 
 The backend calls `getTransaction(hash)` on the Soroban RPC and maps the result:
 
-| Soroban RPC status | ClipCash status |
-|---|---|
-| `SUCCESS` | `confirmed` |
-| `FAILED` | `failed` |
-| `NOT_FOUND` | `not_found` |
-| (request error) | `pending` (retry) |
+| Soroban RPC status | ClipCash status   |
+| ------------------ | ----------------- |
+| `SUCCESS`          | `confirmed`       |
+| `FAILED`           | `failed`          |
+| `NOT_FOUND`        | `not_found`       |
+| (request error)    | `pending` (retry) |
 
 ---
 
@@ -728,12 +757,12 @@ All wallet addresses returned by the API are **partially masked** for privacy. T
 
 **Examples:**
 
-| Raw Address | Masked Address |
-|---|---|
-| `GABF0000000000000000000000000000000000000000000000000KJ93XD` | `GABF...KJ93XD` |
-| `GAHJJJKMOKYE4RVPZEWZTKH5FVI4PA3VL7GK2LFNUBSGBV3RPVMVP5QQ` | `GAHJ...VP5QQ` |
-| `0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045` | `0xd8...96045` |
-| `7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgHkv` | `7xKX...JosgHkv` |
+| Raw Address                                                   | Masked Address   |
+| ------------------------------------------------------------- | ---------------- |
+| `GABF0000000000000000000000000000000000000000000000000KJ93XD` | `GABF...KJ93XD`  |
+| `GAHJJJKMOKYE4RVPZEWZTKH5FVI4PA3VL7GK2LFNUBSGBV3RPVMVP5QQ`    | `GAHJ...VP5QQ`   |
+| `0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045`                  | `0xd8...96045`   |
+| `7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgHkv`                | `7xKX...JosgHkv` |
 
 **Implementation:**
 
@@ -790,13 +819,13 @@ Mint preparation also checks the creator wallet balance and rejects balances bel
 
 The following environment variables control wallet and minting behaviour. Set them in `.env` (copy from `.env.example`).
 
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `STELLAR_NETWORK` | ✅ | `testnet` | `testnet` or `public`. Controls RPC URL and network passphrase. |
-| `SOROBAN_NFT_CONTRACT_ID` | ✅ | — | Contract address of the deployed Soroban NFT contract. Required for all mint endpoints. |
-| `PINATA_JWT` | ✅ | — | JWT from Pinata dashboard. Used to upload NFT metadata JSON to IPFS before minting. |
-| `ENCRYPTION_SECRET` | ✅ | — | Min 32-char string. Used to encrypt any sensitive wallet metadata at rest. Never store raw private keys. |
-| `MIN_STELLAR_PAYOUT` | — | `5` | Minimum USD equivalent for Stellar payouts. Not directly related to minting but affects the wallet payout flow. |
+| Variable                  | Required | Default   | Description                                                                                                     |
+| ------------------------- | -------- | --------- | --------------------------------------------------------------------------------------------------------------- |
+| `STELLAR_NETWORK`         | ✅       | `testnet` | `testnet` or `public`. Controls RPC URL and network passphrase.                                                 |
+| `SOROBAN_NFT_CONTRACT_ID` | ✅       | —         | Contract address of the deployed Soroban NFT contract. Required for all mint endpoints.                         |
+| `PINATA_JWT`              | ✅       | —         | JWT from Pinata dashboard. Used to upload NFT metadata JSON to IPFS before minting.                             |
+| `ENCRYPTION_SECRET`       | ✅       | —         | Min 32-char string. Used to encrypt any sensitive wallet metadata at rest. Never store raw private keys.        |
+| `MIN_STELLAR_PAYOUT`      | —        | `5`       | Minimum USD equivalent for Stellar payouts. Not directly related to minting but affects the wallet payout flow. |
 
 ### Network Passphrase Reference
 
@@ -841,13 +870,13 @@ Connect a new wallet to the authenticated user's account. The wallet is upserted
 }
 ```
 
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `publicKey` | string | ✅ | Full wallet address (not masked). Validated against `chain` format rules. |
-| `signature` | string | ✅ | Base64-encoded signature of `signedMessage` by the wallet's private key. |
-| `signedMessage` | string | ✅ | The exact message that was signed. Must match format `Connect ClipCash wallet {timestamp}`. |
-| `chain` | string | ✅ | One of: `stellar`, `solana`, `base`, `ethereum`. |
-| `type` | string | ✅ | Wallet provider (see §2 for valid values). |
+| Field           | Type   | Required | Description                                                                                 |
+| --------------- | ------ | -------- | ------------------------------------------------------------------------------------------- |
+| `publicKey`     | string | ✅       | Full wallet address (not masked). Validated against `chain` format rules.                   |
+| `signature`     | string | ✅       | Base64-encoded signature of `signedMessage` by the wallet's private key.                    |
+| `signedMessage` | string | ✅       | The exact message that was signed. Must match format `Connect ClipCash wallet {timestamp}`. |
+| `chain`         | string | ✅       | One of: `stellar`, `solana`, `base`, `ethereum`.                                            |
+| `type`          | string | ✅       | Wallet provider (see §2 for valid values).                                                  |
 
 **Response `201 Created`:**
 
@@ -864,13 +893,13 @@ Connect a new wallet to the authenticated user's account. The wallet is upserted
 
 **Error responses:**
 
-| Status | Code | Cause |
-|---|---|---|
-| 400 | `WALLET_INVALID_ADDRESS` | Address format does not match declared chain |
-| 400 | `WALLET_INVALID_SIGNATURE` | Signature verification failed |
-| 400 | `WALLET_EXPIRED_MESSAGE` | Timestamp in `signedMessage` is older than 5 minutes |
-| 400 | `WALLET_INVALID_MESSAGE_FORMAT` | `signedMessage` does not match expected format |
-| 409 | `WALLET_ALREADY_CONNECTED` | Same address is already linked to a different user account |
+| Status | Code                            | Cause                                                      |
+| ------ | ------------------------------- | ---------------------------------------------------------- |
+| 400    | `WALLET_INVALID_ADDRESS`        | Address format does not match declared chain               |
+| 400    | `WALLET_INVALID_SIGNATURE`      | Signature verification failed                              |
+| 400    | `WALLET_EXPIRED_MESSAGE`        | Timestamp in `signedMessage` is older than 5 minutes       |
+| 400    | `WALLET_INVALID_MESSAGE_FORMAT` | `signedMessage` does not match expected format             |
+| 409    | `WALLET_ALREADY_CONNECTED`      | Same address is already linked to a different user account |
 
 ---
 
@@ -914,9 +943,9 @@ Get a single wallet by its internal ID.
 
 **Path parameters:**
 
-| Parameter | Description |
-|---|---|
-| `id` | Wallet ID (e.g. `wlt_01J5XQP9N8ZC3AGYRVWFDB3VBK`) |
+| Parameter | Description                                       |
+| --------- | ------------------------------------------------- |
+| `id`      | Wallet ID (e.g. `wlt_01J5XQP9N8ZC3AGYRVWFDB3VBK`) |
 
 **Response `200 OK`:**
 
@@ -933,9 +962,9 @@ Get a single wallet by its internal ID.
 
 **Error responses:**
 
-| Status | Code | Cause |
-|---|---|---|
-| 404 | `WALLET_NOT_FOUND` | No wallet with that ID belonging to the authenticated user |
+| Status | Code               | Cause                                                      |
+| ------ | ------------------ | ---------------------------------------------------------- |
+| 404    | `WALLET_NOT_FOUND` | No wallet with that ID belonging to the authenticated user |
 
 ---
 
@@ -946,8 +975,8 @@ Fetch the native XLM balance for a wallet from Horizon and return a warning when
 **Path parameters:**
 
 | Parameter | Description |
-|---|---|
-| `id` | Wallet ID |
+| --------- | ----------- |
+| `id`      | Wallet ID   |
 
 **Response `200 OK` (sufficient balance):**
 
@@ -969,10 +998,10 @@ Fetch the native XLM balance for a wallet from Horizon and return a warning when
 
 **Error responses:**
 
-| Status | Code | Cause |
-|---|---|---|
-| 404 | `WALLET_NOT_FOUND` | Wallet ID does not exist for this user |
-| 502 | `BALANCE_FETCH_FAILED` | Stellar Horizon request failed |
+| Status | Code                   | Cause                                  |
+| ------ | ---------------------- | -------------------------------------- |
+| 404    | `WALLET_NOT_FOUND`     | Wallet ID does not exist for this user |
+| 502    | `BALANCE_FETCH_FAILED` | Stellar Horizon request failed         |
 
 ---
 
@@ -983,17 +1012,17 @@ Disconnect (remove) a wallet from the user's account. This only deletes the asso
 **Path parameters:**
 
 | Parameter | Description |
-|---|---|
-| `id` | Wallet ID |
+| --------- | ----------- |
+| `id`      | Wallet ID   |
 
 **Response `204 No Content`** — empty body on success.
 
 **Error responses:**
 
-| Status | Code | Cause |
-|---|---|---|
-| 404 | `WALLET_NOT_FOUND` | Wallet ID does not exist for this user |
-| 409 | `WALLET_HAS_PENDING_MINT` | A mint transaction referencing this wallet is still pending. Wait for it to confirm or fail before disconnecting. |
+| Status | Code                      | Cause                                                                                                             |
+| ------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 404    | `WALLET_NOT_FOUND`        | Wallet ID does not exist for this user                                                                            |
+| 409    | `WALLET_HAS_PENDING_MINT` | A mint transaction referencing this wallet is still pending. Wait for it to confirm or fail before disconnecting. |
 
 ---
 
@@ -1005,16 +1034,16 @@ List NFTs owned by a Stellar wallet address. Queries the Soroban NFT contract (`
 
 **Path parameters:**
 
-| Parameter | Description |
-|---|---|
+| Parameter | Description                           |
+| --------- | ------------------------------------- |
 | `address` | Full Stellar public key (G... format) |
 
 **Query parameters:**
 
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `limit` | integer | `20` | Maximum number of NFTs to return |
-| `offset` | integer | `0` | Pagination offset |
+| Parameter | Type    | Default | Description                      |
+| --------- | ------- | ------- | -------------------------------- |
+| `limit`   | integer | `20`    | Maximum number of NFTs to return |
+| `offset`  | integer | `0`     | Pagination offset                |
 
 **Response `200 OK`:**
 
@@ -1050,8 +1079,8 @@ Prepare an unsigned Soroban transaction for minting a clip as an NFT. Uploads me
 **Path parameters:**
 
 | Parameter | Description |
-|---|---|
-| `id` | Clip ID |
+| --------- | ----------- |
+| `id`      | Clip ID     |
 
 **Request body:**
 
@@ -1064,12 +1093,12 @@ Prepare an unsigned Soroban transaction for minting a clip as an NFT. Uploads me
 }
 ```
 
-| Field | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `walletId` | string | ✅ | — | ID of the connected Stellar wallet to use as the minting account and royalty recipient. |
-| `royaltyBps` | integer | — | `1000` | Royalty in basis points (0–1500). |
-| `title` | string | — | Clip title | Override the NFT name. Max 200 chars. |
-| `description` | string | — | — | NFT description. Max 1000 chars. |
+| Field         | Type    | Required | Default    | Description                                                                             |
+| ------------- | ------- | -------- | ---------- | --------------------------------------------------------------------------------------- |
+| `walletId`    | string  | ✅       | —          | ID of the connected Stellar wallet to use as the minting account and royalty recipient. |
+| `royaltyBps`  | integer | —        | `1000`     | Royalty in basis points (0–1500).                                                       |
+| `title`       | string  | —        | Clip title | Override the NFT name. Max 200 chars.                                                   |
+| `description` | string  | —        | —          | NFT description. Max 1000 chars.                                                        |
 
 **Response `200 OK`:**
 
@@ -1094,15 +1123,15 @@ The `expiresAt` field reflects the transaction's `timeBounds.maxTime`. Signing a
 
 **Error responses:**
 
-| Status | Code | Cause |
-|---|---|---|
-| 400 | `MINT_CLIP_ALREADY_POSTED` | `clip.postStatus === 'posted'`. Cannot mint auto-posted clips. |
-| 400 | `MINT_INVALID_ROYALTY_BPS` | `royaltyBps` exceeds 1500 or is negative. |
-| 400 | `MINT_ALREADY_MINTED` | Clip already has a `mintTxHash` (already minted). |
-| 404 | `CLIP_NOT_FOUND` | Clip ID not found or belongs to a different user. |
-| 404 | `WALLET_NOT_FOUND` | `walletId` not found or is not a Stellar wallet. |
-| 503 | `IPFS_UPLOAD_FAILED` | Pinata upload failed. Retry later. |
-| 503 | `SOROBAN_BUILD_FAILED` | Soroban XDR construction failed. Retry later. |
+| Status | Code                       | Cause                                                          |
+| ------ | -------------------------- | -------------------------------------------------------------- |
+| 400    | `MINT_CLIP_ALREADY_POSTED` | `clip.postStatus === 'posted'`. Cannot mint auto-posted clips. |
+| 400    | `MINT_INVALID_ROYALTY_BPS` | `royaltyBps` exceeds 1500 or is negative.                      |
+| 400    | `MINT_ALREADY_MINTED`      | Clip already has a `mintTxHash` (already minted).              |
+| 404    | `CLIP_NOT_FOUND`           | Clip ID not found or belongs to a different user.              |
+| 404    | `WALLET_NOT_FOUND`         | `walletId` not found or is not a Stellar wallet.               |
+| 503    | `IPFS_UPLOAD_FAILED`       | Pinata upload failed. Retry later.                             |
+| 503    | `SOROBAN_BUILD_FAILED`     | Soroban XDR construction failed. Retry later.                  |
 
 ---
 
@@ -1112,9 +1141,9 @@ Submit a signed Soroban transaction to the Stellar network to complete minting.
 
 **Path parameters:**
 
-| Parameter | Description |
-|---|---|
-| `id` | Clip ID (same as used in `mint-prepare`) |
+| Parameter | Description                              |
+| --------- | ---------------------------------------- |
+| `id`      | Clip ID (same as used in `mint-prepare`) |
 
 **Request body:**
 
@@ -1124,9 +1153,9 @@ Submit a signed Soroban transaction to the Stellar network to complete minting.
 }
 ```
 
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `signedXdr` | string | ✅ | Base64-encoded signed `TransactionEnvelope` returned by the wallet after signing the `xdr` from `mint-prepare`. |
+| Field       | Type   | Required | Description                                                                                                     |
+| ----------- | ------ | -------- | --------------------------------------------------------------------------------------------------------------- |
+| `signedXdr` | string | ✅       | Base64-encoded signed `TransactionEnvelope` returned by the wallet after signing the `xdr` from `mint-prepare`. |
 
 **Response `200 OK`:**
 
@@ -1145,14 +1174,14 @@ After receiving this response, poll `GET /transactions/:hash/status` until `stat
 
 **Error responses:**
 
-| Status | Code | Cause |
-|---|---|---|
-| 400 | `MINT_INVALID_XDR` | `signedXdr` cannot be decoded or is not a valid transaction envelope. |
-| 400 | `MINT_XDR_NOT_SIGNED` | The XDR contains no signatures. |
-| 400 | `MINT_WRONG_TRANSACTION` | The submitted XDR does not match the transaction built during `mint-prepare`. |
-| 404 | `CLIP_NOT_FOUND` | Clip ID not found or no pending prepare for it. |
-| 422 | `MINT_TRANSACTION_REJECTED` | Stellar network rejected the transaction (insufficient fee, contract error, etc.). Check `error.detail` for the Soroban error code. |
-| 503 | `SOROBAN_SUBMIT_FAILED` | Soroban RPC unreachable. Retry later. |
+| Status | Code                        | Cause                                                                                                                               |
+| ------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `MINT_INVALID_XDR`          | `signedXdr` cannot be decoded or is not a valid transaction envelope.                                                               |
+| 400    | `MINT_XDR_NOT_SIGNED`       | The XDR contains no signatures.                                                                                                     |
+| 400    | `MINT_WRONG_TRANSACTION`    | The submitted XDR does not match the transaction built during `mint-prepare`.                                                       |
+| 404    | `CLIP_NOT_FOUND`            | Clip ID not found or no pending prepare for it.                                                                                     |
+| 422    | `MINT_TRANSACTION_REJECTED` | Stellar network rejected the transaction (insufficient fee, contract error, etc.). Check `error.detail` for the Soroban error code. |
+| 503    | `SOROBAN_SUBMIT_FAILED`     | Soroban RPC unreachable. Retry later.                                                                                               |
 
 ---
 
@@ -1162,9 +1191,9 @@ Poll the status of a Stellar transaction by its hash. Used to confirm minting or
 
 **Path parameters:**
 
-| Parameter | Description |
-|---|---|
-| `hash` | Stellar transaction hash (64 hex characters) |
+| Parameter | Description                                  |
+| --------- | -------------------------------------------- |
+| `hash`    | Stellar transaction hash (64 hex characters) |
 
 **Response `200 OK` (pending):**
 
@@ -1207,10 +1236,10 @@ Poll the status of a Stellar transaction by its hash. Used to confirm minting or
 
 **Error responses:**
 
-| Status | Code | Cause |
-|---|---|---|
-| 400 | `INVALID_TX_HASH` | Hash is not 64 hex characters. |
-| 502 | `SOROBAN_RPC_UNAVAILABLE` | Cannot reach the Soroban RPC to look up the transaction. |
+| Status | Code                      | Cause                                                    |
+| ------ | ------------------------- | -------------------------------------------------------- |
+| 400    | `INVALID_TX_HASH`         | Hash is not 64 hex characters.                           |
+| 502    | `SOROBAN_RPC_UNAVAILABLE` | Cannot reach the Soroban RPC to look up the transaction. |
 
 ---
 
@@ -1230,39 +1259,39 @@ All API errors follow this envelope:
 
 ### Wallet Errors
 
-| Code | HTTP | Description |
-|---|---|---|
-| `WALLET_INVALID_ADDRESS` | 400 | Address format is invalid for the declared chain |
-| `WALLET_INVALID_SIGNATURE` | 400 | Ed25519/ECDSA signature verification failed |
-| `WALLET_EXPIRED_MESSAGE` | 400 | Timestamp in `signedMessage` is older than 5 minutes |
-| `WALLET_INVALID_MESSAGE_FORMAT` | 400 | `signedMessage` does not match `Connect ClipCash wallet {timestamp}` |
-| `WALLET_NOT_FOUND` | 404 | No wallet found for the given ID belonging to the authenticated user |
-| `WALLET_ALREADY_CONNECTED` | 409 | Address already linked to a different account |
-| `WALLET_HAS_PENDING_MINT` | 409 | Cannot disconnect wallet while a mint is pending |
-| `BALANCE_FETCH_FAILED` | 502 | On-chain balance lookup failed |
+| Code                            | HTTP | Description                                                          |
+| ------------------------------- | ---- | -------------------------------------------------------------------- |
+| `WALLET_INVALID_ADDRESS`        | 400  | Address format is invalid for the declared chain                     |
+| `WALLET_INVALID_SIGNATURE`      | 400  | Ed25519/ECDSA signature verification failed                          |
+| `WALLET_EXPIRED_MESSAGE`        | 400  | Timestamp in `signedMessage` is older than 5 minutes                 |
+| `WALLET_INVALID_MESSAGE_FORMAT` | 400  | `signedMessage` does not match `Connect ClipCash wallet {timestamp}` |
+| `WALLET_NOT_FOUND`              | 404  | No wallet found for the given ID belonging to the authenticated user |
+| `WALLET_ALREADY_CONNECTED`      | 409  | Address already linked to a different account                        |
+| `WALLET_HAS_PENDING_MINT`       | 409  | Cannot disconnect wallet while a mint is pending                     |
+| `BALANCE_FETCH_FAILED`          | 502  | On-chain balance lookup failed                                       |
 
 ### Mint Errors
 
-| Code | HTTP | Description |
-|---|---|---|
-| `MINT_CLIP_ALREADY_POSTED` | 400 | `clip.postStatus === 'posted'`; auto-posted clips cannot be minted |
-| `MINT_ALREADY_MINTED` | 400 | Clip already has a `mintTxHash` |
-| `MINT_INVALID_ROYALTY_BPS` | 400 | `royaltyBps` out of range (must be 0–1500) |
-| `MINT_INVALID_XDR` | 400 | Cannot decode the provided `signedXdr` |
-| `MINT_XDR_NOT_SIGNED` | 400 | The XDR envelope contains no signatures |
-| `MINT_WRONG_TRANSACTION` | 400 | Submitted XDR does not match the prepared transaction |
-| `MINT_TRANSACTION_REJECTED` | 422 | Stellar network rejected the transaction |
-| `IPFS_UPLOAD_FAILED` | 503 | Pinata IPFS upload failed |
-| `SOROBAN_BUILD_FAILED` | 503 | Could not build the Soroban transaction |
-| `SOROBAN_SUBMIT_FAILED` | 503 | Could not submit to Soroban RPC |
-| `SOROBAN_RPC_UNAVAILABLE` | 502 | Soroban RPC endpoint unreachable |
+| Code                        | HTTP | Description                                                        |
+| --------------------------- | ---- | ------------------------------------------------------------------ |
+| `MINT_CLIP_ALREADY_POSTED`  | 400  | `clip.postStatus === 'posted'`; auto-posted clips cannot be minted |
+| `MINT_ALREADY_MINTED`       | 400  | Clip already has a `mintTxHash`                                    |
+| `MINT_INVALID_ROYALTY_BPS`  | 400  | `royaltyBps` out of range (must be 0–1500)                         |
+| `MINT_INVALID_XDR`          | 400  | Cannot decode the provided `signedXdr`                             |
+| `MINT_XDR_NOT_SIGNED`       | 400  | The XDR envelope contains no signatures                            |
+| `MINT_WRONG_TRANSACTION`    | 400  | Submitted XDR does not match the prepared transaction              |
+| `MINT_TRANSACTION_REJECTED` | 422  | Stellar network rejected the transaction                           |
+| `IPFS_UPLOAD_FAILED`        | 503  | Pinata IPFS upload failed                                          |
+| `SOROBAN_BUILD_FAILED`      | 503  | Could not build the Soroban transaction                            |
+| `SOROBAN_SUBMIT_FAILED`     | 503  | Could not submit to Soroban RPC                                    |
+| `SOROBAN_RPC_UNAVAILABLE`   | 502  | Soroban RPC endpoint unreachable                                   |
 
 ### Transaction Errors
 
-| Code | HTTP | Description |
-|---|---|---|
-| `INVALID_TX_HASH` | 400 | Transaction hash is not 64 hex characters |
-| `SOROBAN_RPC_UNAVAILABLE` | 502 | RPC node unreachable during status lookup |
+| Code                      | HTTP | Description                               |
+| ------------------------- | ---- | ----------------------------------------- |
+| `INVALID_TX_HASH`         | 400  | Transaction hash is not 64 hex characters |
+| `SOROBAN_RPC_UNAVAILABLE` | 502  | RPC node unreachable during status lookup |
 
 ---
 
@@ -1271,6 +1300,7 @@ All API errors follow this envelope:
 ### Private Keys Never Leave the Browser
 
 The server never sees, requests, or stores any private key or seed phrase. All transaction signing is performed exclusively in the user's browser by their wallet extension (Freighter, MetaMask, Phantom, etc.). The API only accepts:
+
 - Public keys (for identity)
 - Signatures (for verification)
 - Signed transaction XDRs (for submission)
@@ -1294,6 +1324,7 @@ Set `STELLAR_NETWORK=testnet` in all non-production environments. The network pa
 ### Input Validation
 
 All incoming address strings and XDR blobs are validated before any processing:
+
 - Address format checked against chain-specific regex (see §3)
 - XDR decoded and schema-validated before submission
 - `royaltyBps` range enforced (0–1500)
@@ -1307,6 +1338,6 @@ Wallet connect and mint endpoints are rate-limited. Refer to [docs/rate-limits.m
 
 ---
 
-*For Stellar-specific configuration (network switching, payout flow), see [docs/stellar-integration.md](./stellar-integration.md).*  
-*For API rate limits, see [docs/rate-limits.md](./rate-limits.md).*  
-*For error code definitions, see [docs/error-codes.md](./error-codes.md).*
+_For Stellar-specific configuration (network switching, payout flow), see [docs/stellar-integration.md](./stellar-integration.md)._
+_For API rate limits, see [docs/rate-limits.md](./rate-limits.md)._
+_For error code definitions, see [docs/error-codes.md](./error-codes.md)._

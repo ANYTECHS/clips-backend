@@ -4,6 +4,7 @@ import { Currency, EarningsBreakdown } from './earnings.types';
 import { CurrencyConversionService } from './currency-conversion.service';
 import { RedisService } from '../redis/redis.service';
 import { ConfigService } from '../config/config.service';
+import { clipOwnerInclude, userEarningsWhere } from '../prisma/query-helpers';
 
 export interface EarningsBreakdownResult {
   royalties: number;
@@ -92,13 +93,6 @@ export class EarningsAggregationService {
     }
   }
 
-  private userEarningsWhere(userId: number) {
-    return {
-      clip: { video: { userId } },
-      deletedAt: null,
-    };
-  }
-
   private validatePeriod(startDate: Date, endDate: Date) {
     if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
       throw new BadRequestException(
@@ -166,7 +160,7 @@ export class EarningsAggregationService {
     );
     const earnings = await this.prisma.$transaction((tx) =>
       tx.earning.findMany({
-        where: this.userEarningsWhere(userId),
+        where: userEarningsWhere(userId),
         select: { amount: true, currency: true, source: true },
       }),
     );
@@ -204,7 +198,7 @@ export class EarningsAggregationService {
     const earnings = await this.prisma.$transaction((tx) =>
       tx.earning.findMany({
         where: {
-          ...this.userEarningsWhere(userId),
+          ...userEarningsWhere(userId),
           date: { gte: startDate, lte: periodEnd },
         },
         select: {
@@ -252,7 +246,7 @@ export class EarningsAggregationService {
     targetCurrency: Currency = Currency.USD,
   ) {
     const earnings = await this.prisma.earning.findMany({
-      where: { clip: { video: { userId } }, deletedAt: null },
+      where: userEarningsWhere(userId),
       select: { amount: true, currency: true, source: true, date: true },
     });
 
@@ -379,10 +373,7 @@ export class EarningsAggregationService {
         `Unsupported currency: ${currency}. Supported: ${Object.values(Currency).join(', ')}`,
       );
     }
-    const where: any = {
-      clip: { video: { userId } },
-      deletedAt: null,
-    };
+    const where: any = userEarningsWhere(userId);
 
     if (from || to) {
       where.date = {};
@@ -469,7 +460,7 @@ export class EarningsAggregationService {
       const earning = this.prisma.earning as MonthlyEarningReader;
       const earnings = await earning.findMany({
         where: {
-          ...this.userEarningsWhere(userId),
+          ...userEarningsWhere(userId),
           date: { gte: from, lt: to },
           ...currencyFilter,
         },
@@ -534,7 +525,7 @@ export class EarningsAggregationService {
     const earning = await this.prisma.earning.findUnique({
       where: { id: earningId },
       include: {
-        clip: { include: { video: { select: { userId: true } } } },
+        clip: { include: clipOwnerInclude },
       },
     });
 
@@ -567,7 +558,7 @@ export class EarningsAggregationService {
     const earning = await this.prisma.earning.findUnique({
       where: { id: earningId },
       include: {
-        clip: { include: { video: { select: { userId: true } } } },
+        clip: { include: clipOwnerInclude },
       },
     });
 

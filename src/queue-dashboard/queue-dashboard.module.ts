@@ -2,7 +2,12 @@ import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { QueueDashboardController } from './queue-dashboard.controller';
 import { QueueDashboardService } from './queue-dashboard.service';
-import { JobFailureNotifierService } from './job-failure-notifier.service';
+import {
+  JobFailureNotifierService,
+  ClipGenerationFailureListener,
+  ClipPostingFailureListener,
+  PayoutFailureListener,
+} from './job-failure-notifier.service';
 import { SlackNotificationService } from '../queue/slack-notification.service';
 import { CLIP_GENERATION_QUEUE } from '../clips/clip-generation.queue';
 import { CLIP_POSTING_QUEUE } from '../clips/clip-posting.queue';
@@ -31,6 +36,9 @@ import { PrismaModule } from '../prisma/prisma.module';
     QueueDashboardService,
     SlackNotificationService,
     JobFailureNotifierService,
+    ClipGenerationFailureListener,
+    ClipPostingFailureListener,
+    PayoutFailureListener,
   ],
   exports: [QueueDashboardService],
 })

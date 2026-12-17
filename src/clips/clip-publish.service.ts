@@ -9,6 +9,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { clipOwnerInclude } from '../prisma/query-helpers';
 import { UserPlatformService } from '../user-platform/user-platform.service';
 import {
   CLIP_POSTING_QUEUE,
@@ -58,7 +59,7 @@ export class ClipPublishService {
   }> {
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
-      include: { video: { select: { userId: true } } },
+      include: clipOwnerInclude,
     });
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
     if (clip.video.userId !== userId) {
@@ -160,7 +161,7 @@ export class ClipPublishService {
   async getPostStatus(clipId: number, userId: number): Promise<any[]> {
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
-      select: { id: true, video: { select: { userId: true } } },
+      select: { id: true, ...clipOwnerInclude },
     });
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
     if (clip.video.userId !== userId) {

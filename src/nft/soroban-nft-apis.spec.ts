@@ -11,21 +11,23 @@ import { NftTransferHistoryService } from './nft-transfer-history.service';
 const mockToXDR = jest.fn().mockReturnValue('AAAAAgAAAA-mock-transfer-xdr');
 const mockGetAccount = jest.fn().mockResolvedValue({});
 const mockSimulateTransaction = jest.fn();
+const mockEventEmitter = { emit: jest.fn() };
 
 jest.mock('@stellar/stellar-sdk', () => {
   const mockBuilder = {
     addOperation: jest.fn().mockReturnThis(),
     setTimeout: jest.fn().mockReturnThis(),
-    build: jest
-      .fn()
-      .mockReturnValue({ toXDR: (...args: unknown[]) => mockToXDR(...args) }),
+    build: jest.fn().mockReturnValue({
+      toXDR: (...args: unknown[]) => mockToXDR(...args),
+    }),
   };
 
   const sdkShape = {
     rpc: {
       Server: jest.fn().mockImplementation(() => ({
-        getAccount: mockGetAccount,
-        simulateTransaction: mockSimulateTransaction,
+        getAccount: (...args: unknown[]) => mockGetAccount(...args),
+        simulateTransaction: (...args: unknown[]) =>
+          mockSimulateTransaction(...args),
         getEvents: jest.fn().mockResolvedValue({ events: [] }),
       })),
     },
@@ -72,7 +74,12 @@ describe('NftTransferService (Issue #843)', () => {
     execute: jest.fn((_c: unknown, fn: () => unknown) => fn()),
   };
   const adminContractService = {
-    getFreezeStatus: jest.fn().mockResolvedValue({ tokenId: 42, frozen: false }),
+    getFreezeStatus: jest
+      .fn()
+      .mockResolvedValue({ tokenId: 42, frozen: false }),
+  };
+  const contractPauseService = {
+    assertNotPaused: jest.fn().mockResolvedValue(undefined),
   };
 
   let service: NftTransferService;
@@ -80,9 +87,12 @@ describe('NftTransferService (Issue #843)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     stellarService.validateAddress.mockReturnValue({ valid: true });
-    adminContractService.getFreezeStatus.mockResolvedValue({ tokenId: 42, frozen: false });
+    adminContractService.getFreezeStatus.mockResolvedValue({
+      tokenId: 42,
+      frozen: false,
+    });
     mockSimulateTransaction.mockResolvedValue({
-      results: [{ xdr: false }],
+      result: { retval: false },
     });
     service = new NftTransferService(
       stellarService as any,
@@ -91,6 +101,8 @@ describe('NftTransferService (Issue #843)', () => {
       prisma as any,
       circuitBreakerService as any,
       adminContractService as any,
+      contractPauseService as any,
+      mockEventEmitter as any,
     );
   });
 
@@ -144,7 +156,7 @@ describe('NftTransferService (Issue #843)', () => {
   it('rejects soulbound NFTs', async () => {
     nftOwnershipService.verifyNFTOwnership.mockResolvedValue({ isOwner: true });
     mockSimulateTransaction.mockResolvedValue({
-      results: [{ xdr: true }],
+      result: { retval: true },
     });
 
     await expect(
@@ -155,11 +167,21 @@ describe('NftTransferService (Issue #843)', () => {
         0,
       ),
     ).rejects.toThrow('Soulbound NFTs cannot be transferred');
+    expect(mockEventEmitter.emit).toHaveBeenCalledWith(
+      'nft.transfer.rejected',
+      expect.objectContaining({
+        name: 'TransferRejected',
+        data: expect.objectContaining({ tokenId: '42', reason: 'soulbound' }),
+      }),
+    );
   });
 
   it('rejects transfer preparation for a frozen NFT', async () => {
     nftOwnershipService.verifyNFTOwnership.mockResolvedValue({ isOwner: true });
-    adminContractService.getFreezeStatus.mockResolvedValue({ tokenId: 42, frozen: true });
+    adminContractService.getFreezeStatus.mockResolvedValue({
+      tokenId: 42,
+      frozen: true,
+    });
 
     await expect(
       service.prepareTransferTx(
@@ -221,7 +243,9 @@ describe('NftMetadataRefreshService (Issue #837)', () => {
     ).rejects.toBeInstanceOf(HttpException);
 
     try {
-      await service.prepareRefreshWithCooldown(42, 'GADMIN...', { name: 'Updated' });
+      await service.prepareRefreshWithCooldown(42, 'GADMIN...', {
+        name: 'Updated',
+      });
     } catch (e) {
       expect((e as HttpException).getStatus()).toBe(429);
     }
@@ -252,7 +276,11 @@ describe('NftTransferHistoryService (Issue #841)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new NftTransferHistoryService(prisma as any);
+    process.env.NFT_TRANSFER_INDEXER_DISABLED = 'true';
+    service = new NftTransferHistoryService(
+      prisma as any,
+      stellarService as any,
+    );
   });
 
   it('returns transfers ordered by timestamp with pagination', async () => {
@@ -262,7 +290,8 @@ describe('NftTransferHistoryService (Issue #841)', () => {
         tokenId: 42,
         fromAddress: 'GFROM...',
         toAddress: 'GTO...',
-        txHash: 'abc123def456abc123def456abc123def456abc123def456abc123def456abcd',
+        txHash:
+          'abc123def456abc123def456abc123def456abc123def456abc123def456abcd',
         transferredAt: new Date('2026-08-29T12:00:00.000Z'),
         salePrice: BigInt(1_000_000),
       },
@@ -271,7 +300,8 @@ describe('NftTransferHistoryService (Issue #841)', () => {
         tokenId: 42,
         fromAddress: 'GMINT...',
         toAddress: 'GFROM...',
-        txHash: '1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff',
+        txHash:
+          '1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff',
         transferredAt: new Date('2026-08-01T08:00:00.000Z'),
         salePrice: null,
       },

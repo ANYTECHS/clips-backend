@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildCsvRow } from './earnings-csv.util';
+import { userEarningsWhereFor } from '../prisma/query-helpers';
 
 export const TAX_REPORT_CSV_HEADERS = [
   'recordType',
@@ -38,11 +39,9 @@ export class TaxReportExportService {
     const endDate = new Date(Date.UTC(year + 1, 0, 1));
 
     const earnings = await this.prisma.earning.findMany({
-      where: {
-        clip: { video: { userId } },
-        deletedAt: null,
+      where: userEarningsWhereFor(userId, {
         date: { gte: startDate, lt: endDate },
-      },
+      }),
       select: {
         date: true,
         amount: true,

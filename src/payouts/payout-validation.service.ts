@@ -17,6 +17,10 @@ import {
   PAYOUT_STATUSES,
   STELLAR_INITIABLE_PAYOUT_STATUSES,
 } from './payouts.constants';
+import {
+  activePayoutMethodWhere,
+  activeWalletWhere,
+} from '../prisma/query-helpers';
 
 /**
  * All payout request/transition rules live here. Methods either return the
@@ -133,7 +137,7 @@ export class PayoutValidationService {
 
   async getActiveStellarWallet(userId: number): Promise<{ id: number }> {
     const wallet = await this.prisma.wallet.findFirst({
-      where: { userId, chain: 'stellar', deletedAt: null },
+      where: activeWalletWhere(userId, { chain: 'stellar' }),
     });
 
     if (!wallet) {
@@ -147,7 +151,7 @@ export class PayoutValidationService {
 
   async getDefaultPayoutMethod(userId: number): Promise<{ id: number }> {
     const payoutMethod = await this.prisma.payoutMethod.findFirst({
-      where: { userId, isDefault: true, deletedAt: null },
+      where: activePayoutMethodWhere(userId, { isDefault: true }),
     });
 
     if (!payoutMethod) {

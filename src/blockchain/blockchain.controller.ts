@@ -57,6 +57,8 @@ const EVENT_TYPE_DESCRIPTIONS: Record<string, string> = {
     'Creator claimed accrued royalties. Payload: { token_id, recipient, amount, asset }',
   RoyaltyUpdated:
     'Royalty configuration updated. Payload: { updated_by, old_creator_bps, new_creator_bps, old_platform_bps, new_platform_bps }',
+  RoyaltyRecipientUpdated:
+    'Token royalty recipient changed. Payload: { token_id, old_recipient, new_recipient }',
   MetadataRefreshed:
     'Token metadata URI was updated. Payload: { token_id, updated_by, new_metadata_uri }',
   PauseScheduled:
