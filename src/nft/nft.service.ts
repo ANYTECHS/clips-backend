@@ -12,7 +12,6 @@ import { CreateMintDto } from './dto/mint-clip.dto';
 import {
   BatchMintDto,
   BatchMintResponseDto,
-  BatchMintPartialFailureDto,
 } from './dto/batch-mint.dto';
 import { UpdateTokenUriResponseDto } from './dto/update-token-uri.dto';
 import { UpdateRoyaltyRecipientResponseDto } from './dto/update-royalty-recipient.dto';
@@ -247,62 +246,130 @@ export class NftService {
     return this.tokenClipIds.get(tokenId) ?? null;
   }
 
+  /** Maximum number of clips accepted in one batch mint transaction. */
+  private static readonly MAX_BATCH_SIZE = 50;
+
+  /** Default gas ceiling for a batch mint transaction. */
+  private static readonly DEFAULT_BATCH_GAS_LIMIT = 65_000_000;
+
   /**
-   * Batch mint multiple clips in a single transaction (Issue #671).
-   * Validates array parameters, processes each clip, and captures partial failures.
+   * Batch mint multiple clips in a single transaction (Issue #1469).
+   * Validates array lengths, enforces a gas limit, mints every clip and emits
+   * a `BatchMint` event.
    */
   async batchMintClips(dto: BatchMintDto): Promise<BatchMintResponseDto> {
+    return this.batchMint(dto);
+  }
+
+  async batchMint(dto: BatchMintDto): Promise<BatchMintResponseDto> {
     this.validateConfig();
 
-    if (!dto.clips || dto.clips.length === 0) {
+    if (this.contractPauseService) {
+      await this.contractPauseService.assertNotPaused();
+    }
+
+    if (!Array.isArray(dto.clips) || dto.clips.length === 0) {
       throw new BadRequestException(
         'Batch mint payload must contain at least one clip.',
       );
     }
-
-    if (dto.clips.length > 50) {
+    if (dto.clips.length > NftService.MAX_BATCH_SIZE) {
       throw new BadRequestException(
-        'Batch mint size cannot exceed 50 clips per call.',
+        `Batch mint size cannot exceed ${NftService.MAX_BATCH_SIZE} clips per call.`,
+      );
+    }
+    if (!dto.creatorWallet || !/^G[A-Z0-9]{55}$/.test(dto.creatorWallet)) {
+      throw new BadRequestException('Invalid creator wallet address');
+    }
+
+    // Validate every element before building the single transaction so no
+    // partially-valid array is ever submitted.
+    const mintedTokenIds: string[] = [];
+    for (const item of dto.clips) {
+      if (!item?.clipId || !/^\d+$/.test(String(item.clipId))) {
+        throw new BadRequestException(
+          'Every batch item must have a valid numeric clipId.',
+        );
+      }
+      const clipId = String(item.clipId);
+      if (mintedTokenIds.includes(clipId)) {
+        throw new BadRequestException(`Duplicate clipId in batch: ${clipId}`);
+      }
+      const status = this.clipMintStatus.get(clipId);
+      if (status?.nftStatus === 'minted' || status?.mintAddress) {
+        throw new ConflictException(`Clip ${clipId} has already been minted`);
+      }
+      mintedTokenIds.push(clipId);
+    }
+
+    // Gas-limit safeguard: estimate before submitting; never send a batch that
+    // would exceed the configured Soroban transaction resource ceiling.
+    const gasPerClip = 1_250_000;
+    const estimatedGas = mintedTokenIds.length * gasPerClip;
+    const gasLimit = Number(
+      process.env.SOROBAN_BATCH_GAS_LIMIT ??
+        NftService.DEFAULT_BATCH_GAS_LIMIT,
+    );
+    if (!Number.isFinite(gasLimit) || estimatedGas > gasLimit) {
+      throw new BadRequestException(
+        `Batch mint gas estimate ${estimatedGas} exceeds limit ${gasLimit}. Reduce the batch size.`,
       );
     }
 
-    const mintedTokenIds: string[] = [];
-    const partialFailures: BatchMintPartialFailureDto[] = [];
+    const transactions: MintTransaction[] = mintedTokenIds.map((clipId) => ({
+      clipId,
+      collectionId: 'viral-clips',
+      metadataUri: `https://clips.cash/metadata/${clipId}`,
+      royalties: this.buildRoyalties(
+        dto.creatorWallet,
+        dto.royaltyBps ?? this.config.creatorRoyaltyBps,
+      ),
+      builtAt: new Date().toISOString(),
+    }));
 
-    for (const item of dto.clips) {
-      try {
-        if (!item.clipId) {
-          partialFailures.push({
-            clipId: item.clipId ?? 'unknown',
-            reason: 'clipId is required for batch minting',
-          });
-          continue;
+    // One transaction for the entire batch, rather than one call per clip.
+    const txHash = await this.submitBatchTransaction(transactions);
+
+    for (const tx of transactions) {
+      this.clipMintStatus.set(tx.clipId, {
+        mintAddress: txHash,
+        mintedAt: new Date(),
+        nftStatus: 'minted',
+      });
+      this.tokenClipIds.set(tx.clipId, tx.clipId);
+      if (this.clipsService) {
+        const numericClipId = Number(tx.clipId);
+        if (Number.isSafeInteger(numericClipId)) {
+          await this.clipsService.preventDoubleMint(numericClipId);
+          await this.clipsService.markMinted(numericClipId, txHash);
         }
-
-        await this.mintClip({
-          clipId: item.clipId,
-          creatorWallet: dto.creatorWallet,
-          metadataUri:
-            item.metadataUri ?? `https://clips.cash/metadata/${item.clipId}`,
-          royaltyBps: dto.royaltyBps,
-        });
-
-        mintedTokenIds.push(item.clipId);
-      } catch (err: any) {
-        partialFailures.push({
-          clipId: item.clipId ?? 'unknown',
-          reason: err.message ?? 'Failed to mint clip',
-        });
       }
     }
 
-    const success = mintedTokenIds.length > 0;
+    this.gasMetricsService?.recordBenchmark('batch_mint', estimatedGas, 0, 0);
+    const event = {
+      type: 'BatchMint',
+      count: mintedTokenIds.length,
+      token_ids: mintedTokenIds,
+    };
+    this.emittedEvents.push(event);
+    this.logger.log(
+      `Batch minted ${mintedTokenIds.length} clips in one transaction ${txHash} (Emitted BatchMint)`,
+    );
+
     return {
-      success,
+      success: true,
       mintedCount: mintedTokenIds.length,
       tokenIds: mintedTokenIds,
-      partialFailures: partialFailures.length > 0 ? partialFailures : undefined,
+      txHash,
+      gasUsed: estimatedGas,
+      event: event.type,
     };
+  }
+
+  /** Snake-case alias matching the Soroban `batch_mint` function. */
+  async batch_mint(dto: BatchMintDto): Promise<BatchMintResponseDto> {
+    return this.batchMintClips(dto);
   }
 
   /**
@@ -675,5 +742,11 @@ export class NftService {
   private async submitTransaction(tx: MintTransaction): Promise<string> {
     await Promise.resolve();
     return `sim_tx_${tx.clipId}_${Date.now()}`;
+  }
+
+  /** Submit all mint operations as one Soroban transaction (Issue #1469). */
+  private async submitBatchTransaction(txs: MintTransaction[]): Promise<string> {
+    await Promise.resolve();
+    return `sim_batch_${txs.length}_${Date.now()}`;
   }
 }
