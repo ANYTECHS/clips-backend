@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { DAILY_EARNINGS_PAGE_SIZE } from './daily-earnings.queue';
+import { userEarningsWhere } from '../prisma/query-helpers';
 
 /** Result of aggregating a single UTC day. */
 export interface DailyAggregationResult {
@@ -322,7 +323,7 @@ export class DailyEarningsAggregationService {
       try {
         const [earned, paidOut] = await Promise.all([
           this.prisma.earning.aggregate({
-            where: { clip: { video: { userId } }, deletedAt: null },
+            where: userEarningsWhere(userId),
             _sum: { amount: true },
           }),
           this.prisma.payout.aggregate({

@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  activePayoutMethodWhere,
+  userPayoutWhere,
+} from '../prisma/query-helpers';
 
 /**
  * Service for managing soft delete operations on financial records.
@@ -88,10 +92,7 @@ export class SoftDeleteService {
    */
   async getActivePayoutsForUser(userId: number) {
     return this.prisma.payout.findMany({
-      where: {
-        userId,
-        deletedAt: null,
-      },
+      where: userPayoutWhere(userId),
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -131,10 +132,7 @@ export class SoftDeleteService {
    */
   async getActivePayoutMethodsForUser(userId: number) {
     return this.prisma.payoutMethod.findMany({
-      where: {
-        userId,
-        deletedAt: null,
-      },
+      where: activePayoutMethodWhere(userId),
       orderBy: { createdAt: 'desc' },
     });
   }

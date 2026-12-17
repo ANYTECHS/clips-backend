@@ -103,6 +103,60 @@ export const clipOwnerInclude = {
 } as const;
 
 /**
+ * Reusable `clip` ownership filter (Issue #1532).
+ * Matches clips whose parent video belongs to `userId`, i.e. the
+ * `{ video: { userId } }` literal duplicated across clip queries.
+ */
+export function clipOwnerWhere(
+  userId: number,
+  extra: Prisma.ClipWhereInput = {},
+): Prisma.ClipWhereInput {
+  return { video: { userId }, ...extra };
+}
+
+/** Base ownership filter for a user's visible earnings (Issue #1532). */
+export function userEarningsWhereFor(
+  userId: number,
+  extra: Prisma.EarningWhereInput = {},
+): Prisma.EarningWhereInput {
+  return { ...userEarningsWhere(userId), ...extra };
+}
+
+/**
+ * Reusable `payout` ownership filter (Issue #1532).
+ * Consolidates the `{ userId, deletedAt: null }` literal (and variants that
+ * add `id`, `status`, …) duplicated across the payout services.
+ */
+export function userPayoutWhere(
+  userId: number,
+  extra: Prisma.PayoutWhereInput = {},
+): Prisma.PayoutWhereInput {
+  return { userId, deletedAt: null, ...extra };
+}
+
+/**
+ * Reusable `wallet` filter for a user's active (non soft-deleted) wallets
+ * (Issue #1532).
+ */
+export function activeWalletWhere(
+  userId: number,
+  extra: Prisma.WalletWhereInput = {},
+): Prisma.WalletWhereInput {
+  return { userId, deletedAt: null, ...extra };
+}
+
+/**
+ * Reusable `payoutMethod` filter for a user's active (non soft-deleted)
+ * methods (Issue #1532).
+ */
+export function activePayoutMethodWhere(
+  userId: number,
+  extra: Prisma.PayoutMethodWhereInput = {},
+): Prisma.PayoutMethodWhereInput {
+  return { userId, deletedAt: null, ...extra };
+}
+
+/**
  * Canonical `payout` list select (Issue #1237).
  * Single source of truth for the 16-field payout projection previously
  * copy-pasted across `getPayouts/getPayoutById/getOnChainStatus/receipt/cancel`.
