@@ -132,6 +132,9 @@ export class NftService {
   async mintClip(dto: CreateMintDto): Promise<MintResult> {
     this.validateConfig();
 
+    // Prevent minting of admin-blacklisted clips (copyright/abuse protection).
+    this.blacklistService?.validateCanMint(String(dto.clipId));
+
     if (this.contractPauseService) {
       await this.contractPauseService.assertNotPaused();
     }
