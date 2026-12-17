@@ -2,7 +2,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EarningsService } from '../src/earnings/earnings.service';
+import { EarningsAggregationService } from '../src/earnings/earnings-aggregation.service';
 import { EarningsCacheService } from '../src/earnings/earnings-cache.service';
+import { CurrencyConversionService } from '../src/earnings/currency-conversion.service';
+import { ConfigService } from '../src/config/config.service';
 import { RedisService } from '../src/redis/redis.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { CurrencyService } from '../src/common/services/currency.service';
@@ -17,6 +20,7 @@ import { CurrencyService } from '../src/common/services/currency.service';
 describe('Earnings Caching Integration', () => {
   let app: INestApplication;
   let service: EarningsService;
+  let aggregationService: EarningsAggregationService;
   let cache: EarningsCacheService;
   let redis: RedisService;
   let prisma: PrismaService;
@@ -24,7 +28,7 @@ describe('Earnings Caching Integration', () => {
 
   beforeAll(async () => {
     const mockPrisma = {
-      earning: { aggregate: jest.fn() },
+      earning: { aggregate: jest.fn(), create: jest.fn() },
       payout: { aggregate: jest.fn() },
       clip: { findUnique: jest.fn() },
     };
@@ -38,9 +42,18 @@ describe('Earnings Caching Integration', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       providers: [
         EarningsService,
+        EarningsAggregationService,
         EarningsCacheService,
         { provide: RedisService, useValue: mockRedis },
         { provide: PrismaService, useValue: mockPrisma },
+        {
+          provide: ConfigService,
+          useValue: { earningsCacheTtlSeconds: 3600 },
+        },
+        {
+          provide: CurrencyConversionService,
+          useValue: { convert: jest.fn((amount: number) => amount) },
+        },
         { provide: EventEmitter2, useValue: { emit: jest.fn() } },
         { provide: CurrencyService, useValue: { getBaseCurrency: () => 'USD', validateCurrency: () => {} } },
       ],
@@ -50,6 +63,9 @@ describe('Earnings Caching Integration', () => {
     await app.init();
 
     service = moduleFixture.get<EarningsService>(EarningsService);
+    aggregationService = moduleFixture.get<EarningsAggregationService>(
+      EarningsAggregationService,
+    );
     cache = moduleFixture.get<EarningsCacheService>(EarningsCacheService);
     redis = moduleFixture.get<RedisService>(RedisService);
     prisma = moduleFixture.get<PrismaService>(PrismaService);
@@ -72,7 +88,7 @@ describe('Earnings Caching Integration', () => {
 
       jest.spyOn(redis, 'get').mockResolvedValue(JSON.stringify(cachedSummary));
 
-      const result = await service.getUserTotalEarnings(userId);
+      const result = await aggregationService.getUserEarningsSummary(userId);
 
       expect(result).toEqual(cachedSummary);
       expect(redis.get).toHaveBeenCalledWith(`earnings:total:${userId}`);
@@ -85,7 +101,7 @@ describe('Earnings Caching Integration', () => {
 
       jest.spyOn(redis, 'get').mockResolvedValue(JSON.stringify(cachedTotal));
 
-      const result = await service.getUserTotalEarningsCached(userId);
+      const result = await aggregationService.getUserTotalEarningsCached(userId);
 
       expect(result).toEqual(cachedTotal);
       expect(redis.get).toHaveBeenCalledWith(`earnings:user:${userId}:total`);
@@ -106,7 +122,7 @@ describe('Earnings Caching Integration', () => {
       });
       jest.spyOn(redis, 'setex').mockResolvedValue(undefined);
 
-      const result = await service.getUserTotalEarnings(userId);
+      const result = await aggregationService.getUserEarningsSummary(userId);
 
       expect(result.totalEarned).toBe(3000);
       expect(result.totalPaidOut).toBe(500);
@@ -125,7 +141,7 @@ describe('Earnings Caching Integration', () => {
         _sum: { amount: null },
       });
 
-      const result = await service.getUserTotalEarnings(userId);
+      const result = await aggregationService.getUserEarningsSummary(userId);
 
       expect(result.totalEarned).toBe(0);
       expect(result.totalPaidOut).toBe(0);
@@ -200,7 +216,7 @@ describe('Earnings Caching Integration', () => {
         _sum: { amount: 400 },
       });
 
-      const result = await service.getUserTotalEarnings(userId);
+      const result = await aggregationService.getUserEarningsSummary(userId);
 
       expect(result.totalEarned).toBe(2000);
       expect(result.totalPaidOut).toBe(400);
@@ -219,7 +235,7 @@ describe('Earnings Caching Integration', () => {
         _sum: { amount: 300 },
       });
 
-      const result = await service.getUserTotalEarnings(userId);
+      const result = await aggregationService.getUserEarningsSummary(userId);
 
       expect(result.totalEarned).toBe(1500);
       expect(result.availableBalance).toBe(1200);

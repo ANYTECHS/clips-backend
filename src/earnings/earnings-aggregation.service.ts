@@ -4,11 +4,19 @@ import { Currency, EarningsBreakdown } from './earnings.types';
 import { CurrencyConversionService } from './currency-conversion.service';
 import { RedisService } from '../redis/redis.service';
 import { ConfigService } from '../config/config.service';
+import { EarningsCacheService } from './earnings-cache.service';
 import { clipOwnerInclude, userEarningsWhere } from '../prisma/query-helpers';
 
 export interface EarningsBreakdownResult {
   royalties: number;
   subscriptions: number;
+}
+
+export interface UserEarningsSummary {
+  totalEarned: number;
+  totalPaidOut: number;
+  availableBalance: number;
+  currency: string;
 }
 
 function round2(value: number): number {
@@ -75,6 +83,7 @@ export class EarningsAggregationService {
     private readonly currencyConversion: CurrencyConversionService,
     private readonly redisService: RedisService,
     private readonly config: ConfigService,
+    private readonly earningsCache: EarningsCacheService,
   ) {}
 
   private getCacheKey(userId: number, targetCurrency: Currency): string {
@@ -182,6 +191,82 @@ export class EarningsAggregationService {
     }
 
     return result;
+  }
+
+  /**
+   * Lifetime earnings summary for a user: total earned, total paid out, and
+   * available balance. Served from Redis when available; falls back to
+   * PostgreSQL on miss or Redis failure. Response shape is identical
+   * regardless of cache source.
+   */
+  async getUserEarningsSummary(
+    userId: number,
+    tx?: any,
+  ): Promise<UserEarningsSummary> {
+    if (!tx) {
+      const cached = await this.earningsCache.getSummary(userId);
+      if (cached) {
+        return cached;
+      }
+    }
+
+    const client = tx ?? this.prisma;
+
+    const totalEarnings = await client.earning.aggregate({
+      where: userEarningsWhere(userId),
+      _sum: { amountInBaseCurrency: true },
+    });
+
+    const totalPaidOut = await client.payout.aggregate({
+      where: { userId, status: { in: ['completed', 'processing'] } },
+      _sum: { amount: true },
+    });
+
+    const totalEarned = totalEarnings._sum.amountInBaseCurrency ?? 0;
+    const paid = totalPaidOut._sum.amount ?? 0;
+
+    const result: UserEarningsSummary = {
+      totalEarned,
+      totalPaidOut: paid,
+      availableBalance: totalEarned - paid,
+      currency: 'USD',
+    };
+
+    if (!tx) {
+      await this.earningsCache.setSummary(userId, result);
+    }
+
+    return result;
+  }
+
+  /**
+   * Lightweight cached total used by GET /earnings.
+   * Identical response whether data comes from Redis or PostgreSQL.
+   */
+  async getUserTotalEarningsCached(
+    userId: number,
+  ): Promise<{ total: number; currency: string }> {
+    const cached = await this.earningsCache.getTotal(userId);
+    if (cached) {
+      return cached;
+    }
+
+    const total = await this.getUserTotalEarningsFromDb(userId);
+    const result = {
+      total,
+      currency: 'USD',
+    };
+
+    await this.earningsCache.setTotal(userId, result);
+    return result;
+  }
+
+  async getUserTotalEarningsFromDb(userId: number): Promise<number> {
+    const totalEarnings = await this.prisma.earning.aggregate({
+      where: userEarningsWhere(userId),
+      _sum: { amountInBaseCurrency: true },
+    });
+    return totalEarnings._sum.amountInBaseCurrency ?? 0;
   }
 
   async getEarningsByPeriod(
