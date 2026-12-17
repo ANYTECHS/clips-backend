@@ -1,10 +1,18 @@
-import { Controller, Get, Query, Inject, Optional } from '@nestjs/common';
 import {
-  ApiResponse,
+  BadRequestException,
+  Controller,
+  Get,
+  Query,
+  Inject,
+  Optional,
+} from '@nestjs/common';
+import {
   ApiBadGatewayResponse,
   ApiInternalServerErrorResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
+  ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { StellarService } from '../stellar/stellar.service';
@@ -152,5 +160,60 @@ export class SorobanContractController {
       throw new Error('SorobanFeeEstimationService is not available');
     }
     return this.feeEstimationService.estimate_transfer_fee(query);
+  }
+
+  @Get('approvals/approved')
+  @ApiOperation({
+    summary: 'Get the approved address for an NFT token',
+    description:
+      'Reads get_approved(token_id) from the configured Soroban NFT contract. Returns null when no approval is set.',
+  })
+  @ApiQuery({ name: 'tokenId', type: Number, required: true, example: 42 })
+  @ApiOkResponse({
+    description: 'Current approval for the token',
+    schema: {
+      example: {
+        tokenId: 42,
+        approved: 'GDESTINATIONADDRESSXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+        contractId: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEU4',
+      },
+    },
+  })
+  getApproved(
+    @Query('tokenId') tokenId: string,
+  ): Promise<{ tokenId: number; approved: string | null; contractId: string }> {
+    const parsed = Number(tokenId);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      throw new BadRequestException('tokenId must be a non-negative integer');
+    }
+    return this.adminContractService.getApproved(parsed);
+  }
+
+  @Get('approvals/is-approved-for-all')
+  @ApiOperation({
+    summary: 'Check operator approval for all tokens',
+    description:
+      'Reads is_approved_for_all(owner, operator) from the configured Soroban NFT contract.',
+  })
+  @ApiQuery({ name: 'owner', type: String, required: true })
+  @ApiQuery({ name: 'operator', type: String, required: true })
+  @ApiOkResponse({
+    description: 'Whether the operator is approved for all owner tokens',
+    schema: {
+      example: {
+        owner: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
+        operator: 'GDESTINATIONADDRESSXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+        approved: true,
+      },
+    },
+  })
+  isApprovedForAll(
+    @Query('owner') owner: string,
+    @Query('operator') operator: string,
+  ): Promise<{ owner: string; operator: string; approved: boolean }> {
+    if (!owner || !operator) {
+      throw new BadRequestException('owner and operator are required');
+    }
+    return this.adminContractService.isApprovedForAll(owner, operator);
   }
 }

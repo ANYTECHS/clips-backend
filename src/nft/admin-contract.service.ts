@@ -571,4 +571,49 @@ export class AdminContractService {
       version: String(version),
     };
   }
+
+  /**
+   * Query `get_approved(token_id)` (Issue #1473).
+   * Returns the approved address for a token, or null when none is set.
+   */
+  async getApproved(
+    tokenId: number,
+  ): Promise<{ tokenId: number; approved: string | null; contractId: string }> {
+    this.validateTokenId(tokenId);
+    const value = await this.callViewFunction('get_approved', [
+      StellarSdk.nativeToScVal(tokenId, { type: 'u32' }),
+    ]);
+    const approved =
+      value === null || value === undefined || String(value) === ''
+        ? null
+        : String(value);
+    return { tokenId, approved, contractId: this.CONTRACT_ID };
+  }
+
+  /**
+   * Query `is_approved_for_all(owner, operator)` (Issue #1473).
+   */
+  async isApprovedForAll(
+    owner: string,
+    operator: string,
+  ): Promise<{ owner: string; operator: string; approved: boolean }> {
+    const ownerCheck = this.stellarService.validateAddress(owner);
+    if (!ownerCheck.valid) {
+      throw new BadRequestException(
+        `Invalid owner wallet address: ${ownerCheck.message}`,
+      );
+    }
+    const operatorCheck = this.stellarService.validateAddress(operator);
+    if (!operatorCheck.valid) {
+      throw new BadRequestException(
+        `Invalid operator wallet address: ${operatorCheck.message}`,
+      );
+    }
+
+    const value = await this.callViewFunction('is_approved_for_all', [
+      StellarSdk.nativeToScVal(owner, { type: 'address' }),
+      StellarSdk.nativeToScVal(operator, { type: 'address' }),
+    ]);
+    return { owner, operator, approved: Boolean(value) };
+  }
 }
