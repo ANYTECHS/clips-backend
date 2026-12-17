@@ -8,10 +8,12 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   checkedRoyaltyAmount,
+  checkedRoyaltyAmountBigInt,
   checkedBpsAdd,
   checkedDivide,
   checkedSubtract,
   checkedMultiply,
+  checkedRatioToBps,
 } from './safe-math.helper';
 
 // ── checkedRoyaltyAmount ─────────────────────────────────────────────────────
@@ -70,68 +72,67 @@ describe('checkedRoyaltyAmount', () => {
   it('handles the largest salePrice whose result is still safe at 10000 bps', () => {
     // result = salePrice × 10_000 / 10_000 = salePrice
     // When royaltyBps === denominator, result equals salePrice.
-    // Use salePrice = Number.MAX_SAFE_INTEGER is too big (9007... × 10000 overflows).
-    // Find the max salePrice where result fits: MAX_SAFE_INTEGER / 1 = MAX_SAFE_INTEGER
-    // At 10000 bps: result = salePrice. So salePrice = Number.MAX_SAFE_INTEGER is fine here.
-    // But intermediate BigInt product = MAX_SAFE_INT × 10_000 which is handled by BigInt.
+    // At 10000 bps the exact result equals the sale price; BigInt preserves
+    // the larger intermediate product.
     const maxSafeResult = Number.MAX_SAFE_INTEGER; // 2^53 - 1 = 9_007_199_254_740_991
     // result = MAX_SAFE_INT * 10_000 / 10_000 = MAX_SAFE_INT — fits in safe integer
     expect(checkedRoyaltyAmount(maxSafeResult, 10_000)).toBe(maxSafeResult);
+  });
+
+  it('rejects sale prices outside the safe integer range', () => {
+    expect(() =>
+      checkedRoyaltyAmount(Number.MAX_SAFE_INTEGER + 1, 10_000),
+    ).toThrow(BadRequestException);
+  });
+
+  it('rejects royalty basis points above the protocol maximum', () => {
+    expect(() => checkedRoyaltyAmount(100, 10_001)).toThrow(
+      BadRequestException,
+    );
   });
 
   it('returns 0 for salePrice = Number.MAX_SAFE_INTEGER at 0 bps', () => {
     expect(checkedRoyaltyAmount(Number.MAX_SAFE_INTEGER, 0)).toBe(0);
   });
 
-  it('throws BadRequestException when the result exceeds Number.MAX_SAFE_INTEGER', () => {
-    // Number.MAX_SAFE_INTEGER = 9_007_199_254_740_991
-    // royaltyBps = 1500 → result = floor(MAX_SAFE × 1500 / 10000)
-    //   = floor(1_351_079_888_211_148.65) ≈ 1.35 × 10^15  — this IS safe.
-    // To overflow the result: we need result > MAX_SAFE.
-    // result > MAX_SAFE when salePrice > MAX_SAFE * 10_000 / bps
-    // At bps=1: result = salePrice (for salePrice = MAX_SAFE + 10_000, result > MAX_SAFE)
-    const overflowPrice = Number.MAX_SAFE_INTEGER + 10_000; // not a safe integer itself,
-    // but we pass it as-is to test internal BigInt handling.
-    // NOTE: overflowPrice is actually representable as a float (same as MAX_SAFE_INTEGER
-    // due to IEEE 754), so we use a different approach: multiply a safe integer by 10_001.
-    //
-    // Better: salePrice = 10^13 (safe), bps = 10000 → result = 10^13 (safe).
-    // salePrice = 9.1 × 10^15 (safe), bps = 10000 → result = 9.1 × 10^15 (safe — equal).
-    // For result > MAX_SAFE at bps=1: salePrice > MAX_SAFE (not representable exactly).
-    // For result > MAX_SAFE at bps=10: salePrice > MAX_SAFE × 10_000 / 10 = MAX_SAFE × 1000
-    //   which is way outside float range.
-    // Realistic overflow: large but representable salePrice × high bps.
-    // Number.MAX_SAFE_INTEGER × 10 000 / 10_000 = Number.MAX_SAFE_INTEGER — still safe.
-    //
-    // The only way to produce a result > MAX_SAFE_INTEGER is with:
-    //   salePrice > Number.MAX_SAFE_INTEGER / (bps / 10_000)
-    //   → salePrice > MAX_SAFE_INT * 10_000 / bps
-    // For bps = 1: salePrice > MAX_SAFE_INT * 10_000 → not representable in IEEE 754.
-    // For bps = 10_000: result == salePrice. MAX_SAFE_INT * 10000 / 10000 = MAX_SAFE_INT → safe.
-    //
-    // ∴ The overflow path is reachable through the BigInt arithmetic for internal
-    // intermediate products (BigInt of salePrice × BigInt(bps) > MAX_SAFE in BigInt),
-    // not the final result. The final result CAN exceed MAX_SAFE if we pass a very
-    // large integer float as salePrice.
-    //
-    // Use a representable large integer: 2^53 - 1 is MAX_SAFE. 2^53 is the next
-    // representable even integer. Intermediate product BigInt(2^53) * BigInt(10_000)
-    // / BigInt(10_000) = BigInt(2^53) = MAX_SAFE + 1 → throws.
-    const justAboveMax = Number.MAX_SAFE_INTEGER + 1; // 2^53 — representable as float
-    expect(() => checkedRoyaltyAmount(justAboveMax, 10_000)).toThrow(
-      BadRequestException,
-    );
+  describe('checkedRoyaltyAmountBigInt', () => {
+    const maxI128 = (1n << 127n) - 1n;
+
+    it('computes a royalty exactly at the maximum i128 sale price', () => {
+      expect(checkedRoyaltyAmountBigInt(maxI128, 10_000)).toBe(maxI128);
+    });
+
+    it('rejects a negative amount or a sale price beyond i128', () => {
+      expect(() => checkedRoyaltyAmountBigInt(-1n, 1000)).toThrow(
+        BadRequestException,
+      );
+      expect(() => checkedRoyaltyAmountBigInt(maxI128 + 1n, 1000)).toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('rejects invalid royalty basis points', () => {
+      expect(() => checkedRoyaltyAmountBigInt(100n, 10_001)).toThrow(
+        BadRequestException,
+      );
+    });
   });
 
-  it('throws BadRequestException when the computed royalty exceeds MAX_SAFE_INTEGER (high bps, mid price)', () => {
-    // salePrice = Number.MAX_SAFE_INTEGER / 10000 * 10001 rounded up
-    // → result slightly above Number.MAX_SAFE_INTEGER
-    const threshold = Math.ceil((Number.MAX_SAFE_INTEGER / 10_000) * 10_001);
-    // threshold is NOT a safe integer but is representable as a float.
-    // At bps = 10_000: result = threshold → above MAX_SAFE → throws.
-    expect(() => checkedRoyaltyAmount(threshold, 10_000)).toThrow(
-      BadRequestException,
-    );
+  describe('checkedRatioToBps', () => {
+    it('calculates basis points without floating-point intermediate arithmetic', () => {
+      expect(
+        checkedRatioToBps(Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER),
+      ).toBe(9_999);
+      expect(checkedRatioToBps(1, 3)).toBe(3_333);
+    });
+
+    it('rejects unsafe inputs and a zero denominator', () => {
+      expect(() => checkedRatioToBps(Number.MAX_SAFE_INTEGER + 1, 1)).toThrow(
+        BadRequestException,
+      );
+      expect(() => checkedRatioToBps(1, 0)).toThrow(BadRequestException);
+      expect(() => checkedRatioToBps(2, 1)).toThrow(BadRequestException);
+    });
   });
 
   // ── Input validation ─────────────────────────────────────────────────────
@@ -424,7 +425,9 @@ describe('checkedMultiply', () => {
     const large = 100_000_000; // 10^8
     const alsoLarge = 100_000_000; // 10^8
     // 10^8 * 10^8 = 10^16, which exceeds MAX_SAFE_INTEGER (≈ 9 × 10^15)
-    expect(() => checkedMultiply(large, alsoLarge)).toThrow(BadRequestException);
+    expect(() => checkedMultiply(large, alsoLarge)).toThrow(
+      BadRequestException,
+    );
   });
 
   it('accepts the maximum safe product just under MAX_SAFE_INTEGER', () => {

@@ -8,7 +8,8 @@ function makeConfig(overrides: Partial<NftConfig> = {}): NftConfig {
   return {
     creatorRoyaltyBps: 1000, // 10%
     platformRoyaltyBps: 100, // 1%
-    platformWallet: 'GDPLATFORMWALLETADDRESS123456789012345678901234567890123456',
+    platformWallet:
+      'GDPLATFORMWALLETADDRESS123456789012345678901234567890123456',
     nftMintWalletCooldownSeconds: 60,
     ...overrides,
   } as unknown as NftConfig;
@@ -19,10 +20,7 @@ describe('NftService - Transfer with Royalty Enforcement (#1164)', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        NftService,
-        { provide: NftConfig, useValue: makeConfig() },
-      ],
+      providers: [NftService, { provide: NftConfig, useValue: makeConfig() }],
     }).compile();
 
     service = module.get<NftService>(NftService);
@@ -31,9 +29,14 @@ describe('NftService - Transfer with Royalty Enforcement (#1164)', () => {
   describe('calculateTransferRoyalties', () => {
     it('calculates creator (10%) and platform (1%) royalty amounts and net seller proceeds', () => {
       const salePrice = 100000000n; // 10 XLM in stroops
-      const creatorWallet = 'GCREATORWALLETADDRESS1234567890123456789012345678901234';
+      const creatorWallet =
+        'GCREATORWALLETADDRESS1234567890123456789012345678901234';
 
-      const result = service.calculateTransferRoyalties(salePrice, creatorWallet, 1000);
+      const result = service.calculateTransferRoyalties(
+        salePrice,
+        creatorWallet,
+        1000,
+      );
 
       expect(result.creatorRoyaltyBps).toBe(1000);
       expect(result.creatorRoyaltyAmount).toBe('10000000'); // 10% = 1 XLM
@@ -49,6 +52,34 @@ describe('NftService - Transfer with Royalty Enforcement (#1164)', () => {
       expect(result.platformRoyaltyAmount).toBe('0');
       expect(result.totalRoyaltyAmount).toBe('0');
       expect(result.sellerProceeds).toBe('0');
+    });
+
+    it('calculates maximum i128 amounts exactly', () => {
+      const maxI128 = (1n << 127n) - 1n;
+      const result = service.calculateTransferRoyalties(
+        maxI128,
+        'GCREATOR',
+        1000,
+      );
+
+      expect(result.creatorRoyaltyAmount).toBe(
+        ((maxI128 * 1000n) / 10_000n).toString(),
+      );
+      expect(result.platformRoyaltyAmount).toBe(
+        ((maxI128 * 100n) / 10_000n).toString(),
+      );
+      expect(
+        BigInt(result.totalRoyaltyAmount) + BigInt(result.sellerProceeds),
+      ).toBe(maxI128);
+    });
+
+    it('rejects amounts outside i128 and combined royalties above 10000 BPS', () => {
+      expect(() =>
+        service.calculateTransferRoyalties(1n << 127n, 'GCREATOR', 1000),
+      ).toThrow(BadRequestException);
+      expect(() =>
+        service.calculateTransferRoyalties(100n, 'GCREATOR', 10_000),
+      ).toThrow(BadRequestException);
     });
   });
 

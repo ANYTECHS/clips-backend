@@ -54,11 +54,17 @@ export class ClaimRoyaltyService {
     recipient: string,
     assetContractId?: string,
   ): Promise<bigint> {
-    if (!Number.isSafeInteger(tokenId) || tokenId <= 0) {
-      throw new BadRequestException('tokenId must be a positive safe integer');
+    if (
+      !Number.isSafeInteger(tokenId) ||
+      tokenId <= 0 ||
+      tokenId > 0xffff_ffff
+    ) {
+      throw new BadRequestException('tokenId must be a positive u32');
     }
     if (!StellarSdk.StrKey.isValidEd25519PublicKey(recipient)) {
-      throw new BadRequestException('Invalid royalty recipient Stellar address');
+      throw new BadRequestException(
+        'Invalid royalty recipient Stellar address',
+      );
     }
 
     const server = new StellarSdk.rpc.Server(this.stellarService.rpcUrl);
@@ -112,7 +118,8 @@ export class ClaimRoyaltyService {
       );
     }
 
-    const results = (simulation as { results?: Array<{ xdr: string }> }).results;
+    const results = (simulation as { results?: Array<{ xdr: string }> })
+      .results;
     if (!results?.[0]?.xdr) {
       return 0n;
     }
@@ -158,20 +165,24 @@ export class ClaimRoyaltyService {
       throw new BadRequestException(addrValidation.message);
     }
 
-    if (!Number.isInteger(tokenId) || tokenId <= 0) {
+    if (
+      !Number.isSafeInteger(tokenId) ||
+      tokenId <= 0 ||
+      tokenId > 0xffff_ffff
+    ) {
       throw new BadRequestException(
-        `Invalid token ID: ${tokenId}. Expected a positive integer.`,
+        `Invalid token ID: ${tokenId}. Expected a positive u32.`,
       );
     }
 
     const resolvedAsset = this.resolveAssetContractId(assetContractId);
-    const claimableBalance = await this.getClaimableBalance(
+    const claimableBalance = await this.getClaimableBalanceExact(
       tokenId,
       walletAddress,
       resolvedAsset,
     );
 
-    if (claimableBalance <= 0) {
+    if (claimableBalance <= 0n) {
       throw new BadRequestException(
         `No claimable royalties for token ${tokenId}`,
       );
@@ -208,7 +219,7 @@ export class ClaimRoyaltyService {
       xdr: tx.toXDR(),
       tokenId,
       recipient: walletAddress,
-      claimableBalance,
+      claimableBalance: claimableBalance.toString(),
       contractId: this.CONTRACT_ID,
       network: this.stellarService.network,
     };
@@ -224,7 +235,11 @@ export class ClaimRoyaltyService {
   private toStroopBigInt(value: unknown): bigint {
     if (value == null) return 0n;
     if (typeof value === 'bigint' && value >= 0n) return value;
-    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+    if (
+      typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value >= 0
+    ) {
       return BigInt(value);
     }
     if (typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)) {
@@ -257,9 +272,13 @@ export class ClaimRoyaltyService {
       throw new BadRequestException(addrValidation.message);
     }
 
-    if (!Number.isInteger(tokenId) || tokenId <= 0) {
+    if (
+      !Number.isSafeInteger(tokenId) ||
+      tokenId <= 0 ||
+      tokenId > 0xffff_ffff
+    ) {
       throw new BadRequestException(
-        `Invalid token ID: ${tokenId}. Expected a positive integer.`,
+        `Invalid token ID: ${tokenId}. Expected a positive u32.`,
       );
     }
 
