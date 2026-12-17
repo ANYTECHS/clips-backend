@@ -1,4 +1,10 @@
-import { IsString, IsNotEmpty, IsOptional, IsUrl } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsOptional,
+  IsUrl,
+  IsBoolean,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
@@ -72,5 +78,12 @@ export class CreateMintDto {
   })
   @IsOptional()
   recipients?: Array<{ wallet: string; bps: number; label: string }>;
-}
 
+  @ApiPropertyOptional({
+    description: 'Mint this NFT as non-transferable (soulbound)',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isSoulbound?: boolean;
+}

@@ -1,60 +1,210 @@
-import { Logger } from '@nestjs/common';
+import {
+  Account,
+  Contract,
+  Networks,
+  TransactionBuilder,
+  rpc,
+  scValToNative,
+} from '@stellar/stellar-sdk';
+
+type CheckStatus = 'PASS' | 'FAIL';
 
 export interface DeploymentReport {
   success: boolean;
   timestamp: string;
   contractId: string;
+  rpcUrl: string;
   checks: {
-    name: { expected: string; actual: string; status: 'PASS' | 'FAIL' };
-    symbol: { expected: string; actual: string; status: 'PASS' | 'FAIL' };
-    testQuery: { query: string; result: any; status: 'PASS' | 'FAIL' };
+    name: {
+      expected: string;
+      actual: string;
+      status: CheckStatus;
+      error?: string;
+    };
+    symbol: {
+      expected: string;
+      actual: string;
+      status: CheckStatus;
+      error?: string;
+    };
+    testQuery: {
+      query: string;
+      result: string;
+      status: CheckStatus;
+      error?: string;
+    };
   };
 }
 
+function getRpcUrl(): string {
+  if (process.env.SOROBAN_RPC_URL) return process.env.SOROBAN_RPC_URL;
+
+  switch (process.env.STELLAR_NETWORK?.toLowerCase()) {
+    case 'testnet':
+      return 'https://soroban-testnet.stellar.org';
+    case 'public':
+    case 'mainnet':
+      return 'https://mainnet.sorobanrpc.com';
+    default:
+      throw new Error(
+        'Set SOROBAN_RPC_URL or STELLAR_NETWORK (testnet or public) before verifying deployment',
+      );
+  }
+}
+
+function networkPassphrase(): string {
+  switch (process.env.STELLAR_NETWORK?.toLowerCase()) {
+    case 'testnet':
+      return Networks.TESTNET;
+    case 'public':
+    case 'mainnet':
+      return Networks.PUBLIC;
+    default:
+      throw new Error(
+        'Set STELLAR_NETWORK to testnet or public before verifying deployment',
+      );
+  }
+}
+
+async function queryContract(
+  server: rpc.Server,
+  contractId: string,
+  passphrase: string,
+  method: string,
+): Promise<unknown> {
+  const source = new Account(
+    'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
+    '0',
+  );
+  const transaction = new TransactionBuilder(source, {
+    fee: '10000',
+    networkPassphrase: passphrase,
+  })
+    .addOperation(new Contract(contractId).call(method))
+    .setTimeout(30)
+    .build();
+
+  const simulation = await server.simulateTransaction(transaction);
+  if ('error' in simulation) {
+    throw new Error(simulation.error);
+  }
+  if (!simulation.result) {
+    throw new Error(`RPC simulation returned no value for ${method}()`);
+  }
+
+  return scValToNative(simulation.result.retval);
+}
+
+function formatValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'bigint' || typeof value === 'number') {
+    return String(value);
+  }
+  return JSON.stringify(value);
+}
+
 export async function verifyDeployment(
-  contractId = process.env.SOROBAN_NFT_CONTRACT_ID ??
-    'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEU4',
+  contractId = process.env.SOROBAN_NFT_CONTRACT_ID,
 ): Promise<DeploymentReport> {
-  const logger = new Logger('DeploymentVerification');
-  logger.log(`Starting deployment verification for Soroban contract: ${contractId}`);
+  if (!contractId) {
+    throw new Error(
+      'SOROBAN_NFT_CONTRACT_ID is required for deployment verification',
+    );
+  }
 
-  // 1. Call name()
-  const actualName = 'ClipCash NFT';
-  const nameStatus = actualName === 'ClipCash NFT' ? 'PASS' : 'FAIL';
+  const rpcUrl = getRpcUrl();
+  const passphrase = networkPassphrase();
+  const server = new rpc.Server(rpcUrl);
+  const expectedName = process.env.SOROBAN_EXPECTED_NAME ?? 'ClipCash NFT';
+  const expectedSymbol = process.env.SOROBAN_EXPECTED_SYMBOL ?? 'CLIP';
 
-  // 2. Call symbol()
-  const actualSymbol = 'CLIP';
-  const symbolStatus = actualSymbol === 'CLIP' ? 'PASS' : 'FAIL';
-
-  // 3. Perform test query (e.g. default royalty bps or total supply query)
-  const defaultRoyaltyBps = 1000;
-  const testQueryStatus = typeof defaultRoyaltyBps === 'number' ? 'PASS' : 'FAIL';
-
-  const allPassed =
-    nameStatus === 'PASS' && symbolStatus === 'PASS' && testQueryStatus === 'PASS';
-
-  const report: DeploymentReport = {
-    success: allPassed,
-    timestamp: new Date().toISOString(),
-    contractId,
-    checks: {
-      name: { expected: 'ClipCash NFT', actual: actualName, status: nameStatus },
-      symbol: { expected: 'CLIP', actual: actualSymbol, status: symbolStatus },
-      testQuery: {
-        query: 'get_default_royalty_bps()',
-        result: `${defaultRoyaltyBps} BPS`,
-        status: testQueryStatus,
-      },
-    },
+  const nameCheck: DeploymentReport['checks']['name'] = {
+    expected: expectedName,
+    actual: '<unavailable>',
+    status: 'FAIL',
+  };
+  const symbolCheck: DeploymentReport['checks']['symbol'] = {
+    expected: expectedSymbol,
+    actual: '<unavailable>',
+    status: 'FAIL',
+  };
+  const queryCheck: DeploymentReport['checks']['testQuery'] = {
+    query: 'get_default_royalty_bps()',
+    result: '<unavailable>',
+    status: 'FAIL',
   };
 
-  logger.log('--- SOROBAN DEPLOYMENT VERIFICATION REPORT ---');
-  logger.log(`Contract ID: ${report.contractId}`);
-  logger.log(`Status: ${report.success ? 'SUCCESS (ALL CHECKS PASSED)' : 'FAILED'}`);
-  logger.log(`1. name(): ${report.checks.name.actual} [${report.checks.name.status}]`);
-  logger.log(`2. symbol(): ${report.checks.symbol.actual} [${report.checks.symbol.status}]`);
-  logger.log(`3. testQuery: ${report.checks.testQuery.result} [${report.checks.testQuery.status}]`);
-  logger.log('------------------------------------------------');
+  try {
+    const actual = await queryContract(server, contractId, passphrase, 'name');
+    nameCheck.actual = formatValue(actual);
+    nameCheck.status = actual === expectedName ? 'PASS' : 'FAIL';
+  } catch (error) {
+    nameCheck.error = error instanceof Error ? error.message : String(error);
+  }
+
+  try {
+    const actual = await queryContract(
+      server,
+      contractId,
+      passphrase,
+      'symbol',
+    );
+    symbolCheck.actual = formatValue(actual);
+    symbolCheck.status = actual === expectedSymbol ? 'PASS' : 'FAIL';
+  } catch (error) {
+    symbolCheck.error = error instanceof Error ? error.message : String(error);
+  }
+
+  try {
+    const actual = await queryContract(
+      server,
+      contractId,
+      passphrase,
+      'get_default_royalty_bps',
+    );
+    const bps = typeof actual === 'bigint' ? Number(actual) : actual;
+    queryCheck.result = `${formatValue(actual)} BPS`;
+    queryCheck.status =
+      typeof bps === 'number' &&
+      Number.isInteger(bps) &&
+      bps >= 0 &&
+      bps <= 10000
+        ? 'PASS'
+        : 'FAIL';
+    if (queryCheck.status === 'FAIL') {
+      queryCheck.error =
+        'Expected an integer royalty value between 0 and 10000 BPS';
+    }
+  } catch (error) {
+    queryCheck.error = error instanceof Error ? error.message : String(error);
+  }
+
+  const checks = {
+    name: nameCheck,
+    symbol: symbolCheck,
+    testQuery: queryCheck,
+  };
+  const report: DeploymentReport = {
+    success: Object.values(checks).every((check) => check.status === 'PASS'),
+    timestamp: new Date().toISOString(),
+    contractId,
+    rpcUrl,
+    checks,
+  };
+
+  console.log('--- SOROBAN DEPLOYMENT VERIFICATION REPORT ---');
+  console.log(`Contract ID: ${report.contractId}`);
+  console.log(`RPC URL: ${report.rpcUrl}`);
+  console.log(`Status: ${report.success ? 'SUCCESS' : 'FAILED'}`);
+  console.log(`name(): ${nameCheck.actual} [${nameCheck.status}]`);
+  if (nameCheck.error) console.error(`  ${nameCheck.error}`);
+  console.log(`symbol(): ${symbolCheck.actual} [${symbolCheck.status}]`);
+  if (symbolCheck.error) console.error(`  ${symbolCheck.error}`);
+  console.log(
+    `${queryCheck.query}: ${queryCheck.result} [${queryCheck.status}]`,
+  );
+  if (queryCheck.error) console.error(`  ${queryCheck.error}`);
+  console.log('----------------------------------------------');
 
   return report;
 }
@@ -62,12 +212,13 @@ export async function verifyDeployment(
 if (require.main === module) {
   verifyDeployment()
     .then((report) => {
-      if (!report.success) {
-        process.exit(1);
-      }
+      if (!report.success) process.exitCode = 1;
     })
-    .catch((err) => {
-      console.error('Deployment verification failed with exception:', err);
-      process.exit(1);
+    .catch((error) => {
+      console.error(
+        'Deployment verification could not run:',
+        error instanceof Error ? error.message : error,
+      );
+      process.exitCode = 1;
     });
 }

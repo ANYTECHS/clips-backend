@@ -7,12 +7,20 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NftConfig } from './nft.config';
 import { CreateMintDto } from './dto/mint-clip.dto';
-import { BatchMintDto, BatchMintResponseDto, BatchMintPartialFailureDto } from './dto/batch-mint.dto';
+import {
+  BatchMintDto,
+  BatchMintResponseDto,
+  BatchMintPartialFailureDto,
+} from './dto/batch-mint.dto';
 import { UpdateTokenUriResponseDto } from './dto/update-token-uri.dto';
 import { UpdateRoyaltyRecipientResponseDto } from './dto/update-royalty-recipient.dto';
-import { UpdateMetadataDto, UpdateMetadataResponseDto } from './dto/update-metadata.dto';
+import {
+  UpdateMetadataDto,
+  UpdateMetadataResponseDto,
+} from './dto/update-metadata.dto';
 import { GasMetricsService } from './gas-metrics.service';
 import { ClipsService } from '../clips/clips.service';
 import {
@@ -42,6 +50,7 @@ export interface MintTransaction {
   collectionId: string;
   metadataUri: string;
   royalties: RoyaltyRecipient[];
+  isSoulbound: boolean;
   /** ISO timestamp when the payload was constructed */
   builtAt: string;
 }
@@ -69,12 +78,12 @@ export class NftService {
     { mintAddress?: string; mintedAt?: Date; nftStatus: string }
   >();
 
-
   constructor(
     private readonly config: NftConfig,
     @Optional() private readonly clipsService?: ClipsService,
     @Optional() private readonly gasMetricsService?: GasMetricsService,
     @Optional() private readonly contractPauseService?: ContractPauseService,
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -137,13 +146,18 @@ export class NftService {
 
     this.clipMintStatus.set(dto.clipId, { nftStatus: 'minting' });
 
-    const numericClipId = !isNaN(Number(dto.clipId)) ? Number(dto.clipId) : null;
+    const numericClipId = !isNaN(Number(dto.clipId))
+      ? Number(dto.clipId)
+      : null;
     if (this.clipsService && numericClipId !== null) {
       await this.clipsService.preventDoubleMint(numericClipId);
       await this.clipsService.updateMintStatusToMinting(numericClipId);
     }
 
-    if (dto.platformRoyaltyBps !== undefined && dto.platformRoyaltyBps !== null) {
+    if (
+      dto.platformRoyaltyBps !== undefined &&
+      dto.platformRoyaltyBps !== null
+    ) {
       this.storePlatformBps(dto.platformRoyaltyBps, dto.clipId);
     } else {
       this.storePlatformBps(this.getPlatformRoyaltyBps(), dto.clipId);
@@ -165,6 +179,7 @@ export class NftService {
       collectionId: dto.collectionId ?? 'viral-clips',
       metadataUri: dto.metadataUri ?? '',
       royalties,
+      isSoulbound: dto.isSoulbound ?? false,
       builtAt: new Date().toISOString(),
     };
 
@@ -226,11 +241,15 @@ export class NftService {
     this.validateConfig();
 
     if (!dto.clips || dto.clips.length === 0) {
-      throw new BadRequestException('Batch mint payload must contain at least one clip.');
+      throw new BadRequestException(
+        'Batch mint payload must contain at least one clip.',
+      );
     }
 
     if (dto.clips.length > 50) {
-      throw new BadRequestException('Batch mint size cannot exceed 50 clips per call.');
+      throw new BadRequestException(
+        'Batch mint size cannot exceed 50 clips per call.',
+      );
     }
 
     const mintedTokenIds: string[] = [];
@@ -249,8 +268,10 @@ export class NftService {
         await this.mintClip({
           clipId: item.clipId,
           creatorWallet: dto.creatorWallet,
-          metadataUri: item.metadataUri ?? `https://clips.cash/metadata/${item.clipId}`,
+          metadataUri:
+            item.metadataUri ?? `https://clips.cash/metadata/${item.clipId}`,
           royaltyBps: dto.royaltyBps,
+          isSoulbound: item.isSoulbound,
         });
 
         mintedTokenIds.push(item.clipId);
@@ -286,20 +307,33 @@ export class NftService {
       throw new BadRequestException('New recipient wallet address is required');
     }
 
-    const existingRecipient = this.royaltyRecipients.get(tokenId);
-    if (existingRecipient && currentRecipient && existingRecipient !== currentRecipient) {
-      throw new ForbiddenException('Only the current royalty recipient can update the address');
+    const existingRecipient =
+      this.royaltyRecipients.get(tokenId) ?? currentRecipient ?? null;
+    if (
+      existingRecipient &&
+      currentRecipient &&
+      existingRecipient !== currentRecipient
+    ) {
+      throw new ForbiddenException(
+        'Only the current royalty recipient can update the address',
+      );
     }
 
     this.royaltyRecipients.set(tokenId, newRecipient);
+    const event = {
+      name: 'RoyaltyRecipientUpdated' as const,
+      data: { tokenId, oldRecipient: existingRecipient, newRecipient },
+    };
+    this.eventEmitter?.emit('RoyaltyRecipientUpdated', event.data);
     this.logger.log(
-      `Updated royalty recipient for token ${tokenId} to ${newRecipient} (Emitted RoyaltyRecipientUpdated)`,
+      `RoyaltyRecipientUpdated token=${tokenId} old=${existingRecipient ?? 'none'} new=${newRecipient}`,
     );
 
     return {
       tokenId,
       newRecipient,
       updated: true,
+      event,
     };
   }
 
@@ -322,11 +356,15 @@ export class NftService {
       throw new BadRequestException('Token ID is required');
     }
     if (!dto.contentUri) {
-      throw new BadRequestException('contentUri is required for metadata update');
+      throw new BadRequestException(
+        'contentUri is required for metadata update',
+      );
     }
 
     if (this.updatedMetadata.has(tokenId)) {
-      throw new BadRequestException('Metadata can only be updated once per NFT.');
+      throw new BadRequestException(
+        'Metadata can only be updated once per NFT.',
+      );
     }
 
     this.updatedMetadata.add(tokenId);
@@ -372,7 +410,10 @@ export class NftService {
    * Retrieve current token URI (custom per-token URI or default).
    */
   async getTokenUri(tokenId: string): Promise<string | null> {
-    return this.customTokenUris.get(tokenId) ?? `https://clips.cash/metadata/${tokenId}`;
+    return (
+      this.customTokenUris.get(tokenId) ??
+      `https://clips.cash/metadata/${tokenId}`
+    );
   }
 
   /**
@@ -381,7 +422,9 @@ export class NftService {
    */
   validateRoyalties(royalties: RoyaltyRecipient[]): void {
     if (!Array.isArray(royalties) || royalties.length === 0) {
-      throw new BadRequestException('Royalties must contain at least one recipient.');
+      throw new BadRequestException(
+        'Royalties must contain at least one recipient.',
+      );
     }
     let totalBps = 0;
     for (const r of royalties) {
@@ -447,8 +490,10 @@ export class NftService {
     const platformBps = this.config.platformRoyaltyBps;
     const platformWallet = this.config.platformWallet;
 
-    const creatorRoyaltyAmount = (salePriceBigInt * BigInt(creatorBps)) / 10000n;
-    const platformRoyaltyAmount = (salePriceBigInt * BigInt(platformBps)) / 10000n;
+    const creatorRoyaltyAmount =
+      (salePriceBigInt * BigInt(creatorBps)) / 10000n;
+    const platformRoyaltyAmount =
+      (salePriceBigInt * BigInt(platformBps)) / 10000n;
     const totalRoyaltyAmount = creatorRoyaltyAmount + platformRoyaltyAmount;
     const sellerProceeds = salePriceBigInt - totalRoyaltyAmount;
 
@@ -535,7 +580,9 @@ export class NftService {
       createdAt: new Date().toISOString(),
     };
 
-    const xdr = Buffer.from(JSON.stringify(simulatedPayload)).toString('base64');
+    const xdr = Buffer.from(JSON.stringify(simulatedPayload)).toString(
+      'base64',
+    );
 
     this.logger.log(
       `Prepared transfer with royalty for tokenId=${tokenIdStr} | salePrice=${salePriceStr} | royalties=${breakdown.totalRoyaltyAmount}`,
@@ -568,10 +615,7 @@ export class NftService {
       );
     }
     const platformBps = this.getPlatformRoyaltyBps();
-    if (
-      platformBps < 0 ||
-      this.config.creatorRoyaltyBps < 0
-    ) {
+    if (platformBps < 0 || this.config.creatorRoyaltyBps < 0) {
       throw new BadRequestException('Royalty bps values must be non-negative.');
     }
     if (this.config.creatorRoyaltyBps + platformBps > 10000) {

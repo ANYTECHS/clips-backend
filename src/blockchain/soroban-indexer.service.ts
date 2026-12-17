@@ -218,7 +218,8 @@ export class SorobanIndexerService
 
       // Issue #1048 — activate or deactivate the contract pause.
       if (parsed.eventType === 'Paused') {
-        const activated = await this.contractPauseService.activatePendingPause();
+        const activated =
+          await this.contractPauseService.activatePendingPause();
         if (activated) {
           this.logger.log(
             `Contract pause activated via on-chain Paused event (ledger=${parsed.ledger}).`,
@@ -240,9 +241,7 @@ export class SorobanIndexerService
 
     // Advance cursor even when no matching events so we don't re-scan forever
     const advanceTo =
-      events.length > 0
-        ? Math.max(maxLedger, startLedger)
-        : latestLedger;
+      events.length > 0 ? Math.max(maxLedger, startLedger) : latestLedger;
 
     await this.recordSuccess(advanceTo);
     this.logger.debug(
@@ -336,15 +335,11 @@ export class SorobanIndexerService
     fallbackIndex: number,
   ): ParsedContractEvent | null {
     try {
-      const txHash = String(
-        raw.txHash ?? raw.transactionHash ?? raw.id ?? '',
-      );
+      const txHash = String(raw.txHash ?? raw.transactionHash ?? raw.id ?? '');
       if (!txHash) return null;
 
       const ledger = Number(raw.ledger ?? raw.ledgerCloseTime ?? 0);
-      const eventIndex = Number(
-        raw.eventIndex ?? raw.id ?? fallbackIndex,
-      );
+      const eventIndex = Number(raw.eventIndex ?? raw.id ?? fallbackIndex);
       const topicVals = this.decodeTopics(raw.topic ?? raw.topics);
       const eventType = String(topicVals[0] ?? '').replace(/^["']|["']$/g, '');
       if (!eventType) return null;
@@ -360,11 +355,15 @@ export class SorobanIndexerService
         'from',
         'owner',
         'payer',
+        'old_recipient',
+        'oldRecipient',
       ]);
       const toAddress = this.extractAddress(topicVals, valueNative, [
         'to',
         'recipient',
         'buyer',
+        'new_recipient',
+        'newRecipient',
       ]);
       const amount = this.extractAmount(valueNative, topicVals);
       const asset = this.extractAsset(valueNative, topicVals);
@@ -432,10 +431,7 @@ export class SorobanIndexerService
     }
   }
 
-  private extractTokenId(
-    topics: unknown[],
-    value: unknown,
-  ): number | null {
+  private extractTokenId(topics: unknown[], value: unknown): number | null {
     for (const t of topics.slice(1)) {
       const n = this.toPositiveInt(t);
       if (n != null) return n;

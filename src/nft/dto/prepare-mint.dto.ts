@@ -1,4 +1,12 @@
-import { IsInt, IsString, IsNotEmpty, IsOptional, Min, Matches } from 'class-validator';
+import {
+  IsInt,
+  IsString,
+  IsNotEmpty,
+  IsOptional,
+  IsBoolean,
+  Min,
+  Matches,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -32,6 +40,14 @@ export class CreateMintPreparationDto {
   @IsString()
   @IsNotEmpty()
   walletAddress: string;
+
+  @ApiPropertyOptional({
+    description: 'Mint this NFT as non-transferable (soulbound)',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isSoulbound?: boolean;
 
   /**
    * Ed25519 signature over the canonical mint-authorization challenge message:
