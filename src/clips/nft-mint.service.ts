@@ -528,7 +528,13 @@ export class NftMintService {
       ]),
     ]);
 
-    const royaltyExtension = mapOf([['recipients', recipientsVec]]);
+    // TokenData extension stored on-chain. The original backend Clip ID is
+    // persisted alongside royalties so every NFT has a direct, queryable link
+    // back to its ClipCash database record (Issue #1472).
+    const royaltyExtension = mapOf([
+      ['clip_id', nativeToScVal(String(params.clipId), { type: 'string' })],
+      ['recipients', recipientsVec],
+    ]);
 
     const args: xdr.ScVal[] = [
       nativeToScVal(params.walletAddress, { type: 'address' }),

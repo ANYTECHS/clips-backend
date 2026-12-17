@@ -80,6 +80,8 @@ export class NftService {
     string,
     { mintAddress?: string; mintedAt?: Date; nftStatus: string }
   >();
+  /** tokenId -> original backend Clip ID stored on-chain at mint time (#1472) */
+  private readonly tokenClipIds = new Map<string, string>();
 
   constructor(
     private readonly config: NftConfig,
@@ -176,6 +178,10 @@ export class NftService {
       dto.recipients,
     );
 
+    // Persist the original ClipCash database ID for this NFT. The contract's
+    // TokenData.clip_id field is queried via `get_clip_id(token_id)` (#1472).
+    this.tokenClipIds.set(String(numericClipId ?? dto.clipId), dto.clipId);
+
     const transaction: MintTransaction = {
       clipId: dto.clipId,
       collectionId: dto.collectionId ?? 'viral-clips',
@@ -232,6 +238,13 @@ export class NftService {
     clipId: string,
   ): { mintAddress?: string; mintedAt?: Date; nftStatus: string } | null {
     return this.clipMintStatus.get(clipId) ?? null;
+  }
+
+  /**
+   * Original backend Clip ID recorded on-chain for a token (Issue #1472).
+   */
+  getOriginalClipId(tokenId: string): string | null {
+    return this.tokenClipIds.get(tokenId) ?? null;
   }
 
   /**
