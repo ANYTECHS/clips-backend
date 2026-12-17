@@ -20,6 +20,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
+import { PaginatedResponseDto } from '../common/dtos/api-response.dto';
 import { buildPaginationArgs, clipListSelect } from '../prisma/query-helpers';
 import { CloudinaryService } from './cloudinary.service';
 import {
@@ -811,10 +812,7 @@ export class ClipsService {
       page?: number;
       limit?: number;
     } = {},
-  ): Promise<{
-    data: ClipRecord[];
-    meta: { total: number; page: number; limit: number; totalPages: number };
-  }> {
+  ): Promise<PaginatedResponseDto<ClipRecord>> {
     // Issue #1237: centralized pagination bounds (page 1-based, limit 1–100).
     // Error messages and the legacy `{ data, meta }` response contract are unchanged.
     const {
@@ -864,12 +862,7 @@ export class ClipsService {
       this.prisma.clip.count({ where }),
     ]);
 
-    const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
-
-    return {
-      data: data as ClipRecord[],
-      meta: { total, page, limit, totalPages },
-    };
+    return new PaginatedResponseDto<ClipRecord>(data as ClipRecord[], total, page, limit);
   }
 
   async regenerate(userId: number, clipId: number) {

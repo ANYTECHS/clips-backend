@@ -85,8 +85,29 @@ export class ApiResponseDto<T = any> {
   }
 }
 
+export class PaginationMetaDto {
+  @ApiProperty({ description: 'Total number of items across all pages', example: 120 })
+  total: number;
+
+  @ApiProperty({ description: 'Current page number (1-based)', example: 1 })
+  page: number;
+
+  @ApiProperty({ description: 'Number of items per page', example: 20 })
+  limit: number;
+
+  @ApiProperty({ description: 'Total number of pages', example: 6 })
+  totalPages: number;
+
+  constructor(total: number, page: number, limit: number) {
+    this.total = total;
+    this.page = page;
+    this.limit = limit;
+    this.totalPages = total > 0 ? Math.ceil(total / limit) : 0;
+  }
+}
+
 /**
- * Paginated wrapper for list endpoints.
+ * Standard paginated response for list endpoints.
  *
  * Usage in a controller:
  * ```typescript
@@ -101,6 +122,16 @@ export class PaginatedResponseDto<T> {
     description: 'Array of items on the current page',
     isArray: true,
     example: [{ id: 42, status: 'completed' }],
+  })
+  data: T[];
+
+  @ApiProperty({ description: 'Pagination metadata', type: PaginationMetaDto })
+  meta: PaginationMetaDto;
+
+  /** Backward-compatible alias for consumers expecting `items`. */
+  @ApiProperty({
+    description: 'Alias of data for backward compatibility',
+    isArray: true,
   })
   items: T[];
 
@@ -123,11 +154,13 @@ export class PaginatedResponseDto<T> {
   hasPrevPage: boolean;
 
   constructor(items: T[], total: number, page: number, limit: number) {
+    this.data = items;
     this.items = items;
+    this.meta = new PaginationMetaDto(total, page, limit);
     this.total = total;
     this.page = page;
     this.limit = limit;
-    this.totalPages = Math.ceil(total / limit);
+    this.totalPages = this.meta.totalPages;
     this.hasNextPage = page < this.totalPages;
     this.hasPrevPage = page > 1;
   }
