@@ -121,7 +121,10 @@ import {
   RoyaltyClaimHistoryQueryDto,
   RoyaltyClaimHistoryResponseDto,
 } from './dto/royalty-claim-history.dto';
-import { PrepareTransferDto, PrepareTransferResponseDto } from './dto/prepare-transfer.dto';
+import {
+  PrepareTransferDto,
+  PrepareTransferResponseDto,
+} from './dto/prepare-transfer.dto';
 import { NftMintService } from '../clips/nft-mint.service';
 import {
   collectClipPlatforms,
@@ -153,6 +156,7 @@ import { ClaimRoyaltyService } from './claim-royalty.service';
 import { RoyaltyClaimHistoryService } from './royalty-claim-history.service';
 import { PrepareContractPauseDto } from './dto/prepare-mint.dto';
 import { maskAddress } from '@clipcash/shared';
+import { checkedBpsAdd } from '../common/helpers/safe-math.helper';
 import {
   UpdateRoyaltyRecipientDto,
   UpdateRoyaltyRecipientResponseDto,
@@ -868,7 +872,8 @@ export class NftController {
   })
   @ApiNotFoundResponse({ description: 'Clip not found' })
   @ApiConflictResponse({
-    description: 'A mint job for this clip is already queued or running (duplicate prevented)',
+    description:
+      'A mint job for this clip is already queued or running (duplicate prevented)',
     type: NftMintConflictDto,
   })
   @ApiTooManyRequestsResponse({
@@ -1397,7 +1402,10 @@ export class NftController {
         recipient: s.recipient,
         bps: s.royaltyBps,
       })),
-      totalBps: shares.reduce((sum, s) => sum + s.royaltyBps, 0),
+      totalBps: shares.reduce(
+        (sum, share) => checkedBpsAdd(sum, share.royaltyBps),
+        0,
+      ),
     };
   }
 
@@ -1761,9 +1769,13 @@ export class NftController {
     type: RevokeAllNftApprovalsResponseDto,
   })
   @ApiUnauthorizedResponse({ description: 'Bearer JWT required' })
-  @ApiForbiddenResponse({ description: 'Only the NFT owner may revoke approvals' })
+  @ApiForbiddenResponse({
+    description: 'Only the NFT owner may revoke approvals',
+  })
   @ApiNotFoundResponse({ description: 'No approvals or owner record found' })
-  @ApiConflictResponse({ description: 'Approval state changed before submission' })
+  @ApiConflictResponse({
+    description: 'Approval state changed before submission',
+  })
   async revokeAllApprovals(
     @Body() dto: RevokeNftApprovalDto,
   ): Promise<RevokeAllNftApprovalsResponseDto> {
@@ -1797,16 +1809,24 @@ export class NftController {
     description:
       'Prepares unsigned XDR for `revoke_approval(token_id)`. The authenticated NFT owner must sign and submit it; Soroban verifies owner authorization on-chain.',
   })
-  @ApiParam({ name: 'tokenId', description: 'Numeric u32 token ID', example: 42 })
+  @ApiParam({
+    name: 'tokenId',
+    description: 'Numeric u32 token ID',
+    example: 42,
+  })
   @ApiBody({ type: RevokeNftApprovalDto })
   @ApiOkResponse({
     description: 'Unsigned single-token approval-revocation XDR',
     type: RevokeNftApprovalResponseDto,
   })
   @ApiUnauthorizedResponse({ description: 'Bearer JWT required' })
-  @ApiForbiddenResponse({ description: 'Authenticated user does not own the NFT' })
+  @ApiForbiddenResponse({
+    description: 'Authenticated user does not own the NFT',
+  })
   @ApiNotFoundResponse({ description: 'Token or clip not found' })
-  @ApiConflictResponse({ description: 'Approval state changed before submission' })
+  @ApiConflictResponse({
+    description: 'Approval state changed before submission',
+  })
   async revokeApproval(
     @Param('tokenId', ParseIntPipe) tokenId: number,
     @Body() dto: RevokeNftApprovalDto,
@@ -2192,8 +2212,8 @@ export class NftController {
   /**
    * POST /nfts/tokens/:tokenId/approve
    *
-    * Prepares an unsigned SEP-0050 `approve(approver, approved, token_id,
-    * live_until_ledger)` XDR for the owner to sign.
+   * Prepares an unsigned SEP-0050 `approve(approver, approved, token_id,
+   * live_until_ledger)` XDR for the owner to sign.
    */
   @Auth()
   @Post('tokens/:tokenId/approve')
@@ -2238,7 +2258,8 @@ export class NftController {
   })
   async prepareApprove(
     @Param('tokenId', ParseIntPipe) tokenId: number,
-    @Body() body: {
+    @Body()
+    body: {
       ownerAddress: string;
       spenderAddress?: string;
       liveUntilLedger: number;
@@ -2315,7 +2336,7 @@ export class NftController {
    * POST /nfts/approvals/operator
    *
    * Grant or revoke operator-level approval for ALL tokens owned by the
-  * caller. Prepares an unsigned SEP-0050 `approve_for_all` XDR.
+   * caller. Prepares an unsigned SEP-0050 `approve_for_all` XDR.
    */
   @Auth()
   @Post('approvals/operator')
@@ -2356,7 +2377,8 @@ export class NftController {
   @ApiUnauthorizedResponse({ description: 'Bearer JWT required' })
   @ApiBadRequestResponse({ description: 'Invalid Stellar address' })
   async prepareSetApprovalForAll(
-    @Body() body: {
+    @Body()
+    body: {
       ownerAddress: string;
       operatorAddress: string;
       liveUntilLedger: number;
@@ -2746,7 +2768,7 @@ export class NftController {
   @ApiOperation({
     summary: 'Claim accumulated royalties for an NFT',
     description:
-      'Builds an unsigned Soroban `claim_royalties(token_id, asset)` transaction XDR. ' +
+      'Builds an unsigned Soroban `claim_royalties(token_id)` transaction XDR. ' +
       'Checks the on-chain claimable balance first — returns 400 when there is nothing to claim. ' +
       'The recipient must sign and submit the returned XDR. On-chain execution transfers the ' +
       'full accrued amount, resets the balance to zero, and emits a `RoyaltyClaimed` event.',

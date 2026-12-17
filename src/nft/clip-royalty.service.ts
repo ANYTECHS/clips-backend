@@ -1,4 +1,8 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { checkedRoyaltyAmount } from '../common/helpers/safe-math.helper';
@@ -38,7 +42,11 @@ export class ClipRoyaltyService {
     platformFeeBps?: number,
   ): Promise<ClipRoyaltyDetails> {
     // Validate BPS
-    if (!Number.isInteger(basisPoints) || basisPoints < 0 || basisPoints > MAX_ROYALTY_BPS) {
+    if (
+      !Number.isInteger(basisPoints) ||
+      basisPoints < 0 ||
+      basisPoints > MAX_ROYALTY_BPS
+    ) {
       throw new BadRequestException(
         `Invalid royalty BPS: ${basisPoints}. Must be between 0 and ${MAX_ROYALTY_BPS} (15%).`,
       );
@@ -130,7 +138,9 @@ export class ClipRoyaltyService {
    * @param clipIds Array of clip IDs
    * @returns Map of clip ID to royalty details
    */
-  async getRoyaltiesForClips(clipIds: number[]): Promise<Map<number, ClipRoyaltyDetails>> {
+  async getRoyaltiesForClips(
+    clipIds: number[],
+  ): Promise<Map<number, ClipRoyaltyDetails>> {
     const royalties = await this.prisma.clipRoyalty.findMany({
       where: { clipId: { in: clipIds } },
     });
@@ -175,13 +185,17 @@ export class ClipRoyaltyService {
    * const royalty = calculateRoyaltyAmount(100_000_000, 1000); // → 10_000_000 (10 XLM)
    */
   calculateRoyaltyAmount(salePrice: number, royaltyBps: number): number {
-    if (!Number.isInteger(salePrice) || salePrice < 0) {
+    if (!Number.isSafeInteger(salePrice) || salePrice < 0) {
       throw new BadRequestException(
         `Invalid sale price: ${salePrice}. Must be a non-negative integer.`,
       );
     }
 
-    if (!Number.isInteger(royaltyBps) || royaltyBps < 0 || royaltyBps > MAX_ROYALTY_BPS) {
+    if (
+      !Number.isInteger(royaltyBps) ||
+      royaltyBps < 0 ||
+      royaltyBps > MAX_ROYALTY_BPS
+    ) {
       throw new BadRequestException(
         `Invalid royalty BPS: ${royaltyBps}. Must be between 0 and ${MAX_ROYALTY_BPS}.`,
       );
@@ -196,8 +210,15 @@ export class ClipRoyaltyService {
    * @param basisPoints Royalty basis points
    * @param platformFeeBps Platform fee basis points (optional)
    */
-  validateRoyaltyConfiguration(basisPoints: number, platformFeeBps?: number): void {
-    if (!Number.isInteger(basisPoints) || basisPoints < 0 || basisPoints > MAX_ROYALTY_BPS) {
+  validateRoyaltyConfiguration(
+    basisPoints: number,
+    platformFeeBps?: number,
+  ): void {
+    if (
+      !Number.isInteger(basisPoints) ||
+      basisPoints < 0 ||
+      basisPoints > MAX_ROYALTY_BPS
+    ) {
       throw new BadRequestException(
         `Invalid royalty BPS: ${basisPoints}. Must be between 0 and ${MAX_ROYALTY_BPS} (15%).`,
       );
@@ -222,7 +243,9 @@ export class ClipRoyaltyService {
    * @param recipientAddress Stellar wallet address
    * @returns Array of royalty records for this recipient
    */
-  async getRoyaltiesForRecipient(recipientAddress: string): Promise<ClipRoyaltyDetails[]> {
+  async getRoyaltiesForRecipient(
+    recipientAddress: string,
+  ): Promise<ClipRoyaltyDetails[]> {
     const royalties = await this.prisma.clipRoyalty.findMany({
       where: { recipientAddress },
     });

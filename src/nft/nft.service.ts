@@ -9,10 +9,17 @@ import {
 } from '@nestjs/common';
 import { NftConfig } from './nft.config';
 import { CreateMintDto } from './dto/mint-clip.dto';
-import { BatchMintDto, BatchMintResponseDto, BatchMintPartialFailureDto } from './dto/batch-mint.dto';
+import {
+  BatchMintDto,
+  BatchMintResponseDto,
+  BatchMintPartialFailureDto,
+} from './dto/batch-mint.dto';
 import { UpdateTokenUriResponseDto } from './dto/update-token-uri.dto';
 import { UpdateRoyaltyRecipientResponseDto } from './dto/update-royalty-recipient.dto';
-import { UpdateMetadataDto, UpdateMetadataResponseDto } from './dto/update-metadata.dto';
+import {
+  UpdateMetadataDto,
+  UpdateMetadataResponseDto,
+} from './dto/update-metadata.dto';
 import { GasMetricsService } from './gas-metrics.service';
 import { ClipsService } from '../clips/clips.service';
 import {
@@ -22,6 +29,10 @@ import {
   RoyaltyPaidEventResponse,
 } from './dto/prepare-transfer.dto';
 import { ContractPauseService } from '../blockchain/contract-pause.service';
+import {
+  checkedBpsAdd,
+  checkedRoyaltyAmountBigInt,
+} from '../common/helpers/safe-math.helper';
 
 /**
  * A single royalty recipient entry.
@@ -68,7 +79,6 @@ export class NftService {
     string,
     { mintAddress?: string; mintedAt?: Date; nftStatus: string }
   >();
-
 
   constructor(
     private readonly config: NftConfig,
@@ -137,13 +147,18 @@ export class NftService {
 
     this.clipMintStatus.set(dto.clipId, { nftStatus: 'minting' });
 
-    const numericClipId = !isNaN(Number(dto.clipId)) ? Number(dto.clipId) : null;
+    const numericClipId = !isNaN(Number(dto.clipId))
+      ? Number(dto.clipId)
+      : null;
     if (this.clipsService && numericClipId !== null) {
       await this.clipsService.preventDoubleMint(numericClipId);
       await this.clipsService.updateMintStatusToMinting(numericClipId);
     }
 
-    if (dto.platformRoyaltyBps !== undefined && dto.platformRoyaltyBps !== null) {
+    if (
+      dto.platformRoyaltyBps !== undefined &&
+      dto.platformRoyaltyBps !== null
+    ) {
       this.storePlatformBps(dto.platformRoyaltyBps, dto.clipId);
     } else {
       this.storePlatformBps(this.getPlatformRoyaltyBps(), dto.clipId);
@@ -226,11 +241,15 @@ export class NftService {
     this.validateConfig();
 
     if (!dto.clips || dto.clips.length === 0) {
-      throw new BadRequestException('Batch mint payload must contain at least one clip.');
+      throw new BadRequestException(
+        'Batch mint payload must contain at least one clip.',
+      );
     }
 
     if (dto.clips.length > 50) {
-      throw new BadRequestException('Batch mint size cannot exceed 50 clips per call.');
+      throw new BadRequestException(
+        'Batch mint size cannot exceed 50 clips per call.',
+      );
     }
 
     const mintedTokenIds: string[] = [];
@@ -249,7 +268,8 @@ export class NftService {
         await this.mintClip({
           clipId: item.clipId,
           creatorWallet: dto.creatorWallet,
-          metadataUri: item.metadataUri ?? `https://clips.cash/metadata/${item.clipId}`,
+          metadataUri:
+            item.metadataUri ?? `https://clips.cash/metadata/${item.clipId}`,
           royaltyBps: dto.royaltyBps,
         });
 
@@ -287,8 +307,14 @@ export class NftService {
     }
 
     const existingRecipient = this.royaltyRecipients.get(tokenId);
-    if (existingRecipient && currentRecipient && existingRecipient !== currentRecipient) {
-      throw new ForbiddenException('Only the current royalty recipient can update the address');
+    if (
+      existingRecipient &&
+      currentRecipient &&
+      existingRecipient !== currentRecipient
+    ) {
+      throw new ForbiddenException(
+        'Only the current royalty recipient can update the address',
+      );
     }
 
     this.royaltyRecipients.set(tokenId, newRecipient);
@@ -322,11 +348,15 @@ export class NftService {
       throw new BadRequestException('Token ID is required');
     }
     if (!dto.contentUri) {
-      throw new BadRequestException('contentUri is required for metadata update');
+      throw new BadRequestException(
+        'contentUri is required for metadata update',
+      );
     }
 
     if (this.updatedMetadata.has(tokenId)) {
-      throw new BadRequestException('Metadata can only be updated once per NFT.');
+      throw new BadRequestException(
+        'Metadata can only be updated once per NFT.',
+      );
     }
 
     this.updatedMetadata.add(tokenId);
@@ -372,7 +402,10 @@ export class NftService {
    * Retrieve current token URI (custom per-token URI or default).
    */
   async getTokenUri(tokenId: string): Promise<string | null> {
-    return this.customTokenUris.get(tokenId) ?? `https://clips.cash/metadata/${tokenId}`;
+    return (
+      this.customTokenUris.get(tokenId) ??
+      `https://clips.cash/metadata/${tokenId}`
+    );
   }
 
   /**
@@ -381,16 +414,18 @@ export class NftService {
    */
   validateRoyalties(royalties: RoyaltyRecipient[]): void {
     if (!Array.isArray(royalties) || royalties.length === 0) {
-      throw new BadRequestException('Royalties must contain at least one recipient.');
+      throw new BadRequestException(
+        'Royalties must contain at least one recipient.',
+      );
     }
     let totalBps = 0;
     for (const r of royalties) {
-      if (!Number.isInteger(r.bps) || r.bps < 0) {
+      if (!Number.isSafeInteger(r.bps) || r.bps < 0) {
         throw new BadRequestException(
           `Invalid royalty BPS for ${r.label ?? 'recipient'}: ${r.bps}. Must be a non-negative integer.`,
         );
       }
-      totalBps += r.bps;
+      totalBps = checkedBpsAdd(totalBps, r.bps);
     }
     if (totalBps > 10000) {
       throw new BadRequestException(
@@ -446,10 +481,27 @@ export class NftService {
   ): RoyaltyBreakdownResponse & { sellerProceeds: string } {
     const platformBps = this.config.platformRoyaltyBps;
     const platformWallet = this.config.platformWallet;
+    const totalBps = checkedBpsAdd(creatorBps, platformBps);
+    if (totalBps > 10_000) {
+      throw new BadRequestException(
+        `Combined royalty (${totalBps} bps) exceeds the protocol maximum of 10000.`,
+      );
+    }
 
-    const creatorRoyaltyAmount = (salePriceBigInt * BigInt(creatorBps)) / 10000n;
-    const platformRoyaltyAmount = (salePriceBigInt * BigInt(platformBps)) / 10000n;
+    const creatorRoyaltyAmount = checkedRoyaltyAmountBigInt(
+      salePriceBigInt,
+      creatorBps,
+    );
+    const platformRoyaltyAmount = checkedRoyaltyAmountBigInt(
+      salePriceBigInt,
+      platformBps,
+    );
     const totalRoyaltyAmount = creatorRoyaltyAmount + platformRoyaltyAmount;
+    if (totalRoyaltyAmount > salePriceBigInt) {
+      throw new BadRequestException(
+        'Combined royalty amount exceeds the sale price.',
+      );
+    }
     const sellerProceeds = salePriceBigInt - totalRoyaltyAmount;
 
     return {
@@ -535,7 +587,9 @@ export class NftService {
       createdAt: new Date().toISOString(),
     };
 
-    const xdr = Buffer.from(JSON.stringify(simulatedPayload)).toString('base64');
+    const xdr = Buffer.from(JSON.stringify(simulatedPayload)).toString(
+      'base64',
+    );
 
     this.logger.log(
       `Prepared transfer with royalty for tokenId=${tokenIdStr} | salePrice=${salePriceStr} | royalties=${breakdown.totalRoyaltyAmount}`,
@@ -567,16 +621,13 @@ export class NftService {
         'PLATFORM_WALLET_ADDRESS is not configured. Cannot process NFT operations.',
       );
     }
-    const platformBps = this.getPlatformRoyaltyBps();
-    if (
-      platformBps < 0 ||
-      this.config.creatorRoyaltyBps < 0
-    ) {
-      throw new BadRequestException('Royalty bps values must be non-negative.');
-    }
-    if (this.config.creatorRoyaltyBps + platformBps > 10000) {
+    const totalBps = checkedBpsAdd(
+      this.config.creatorRoyaltyBps,
+      this.getPlatformRoyaltyBps(),
+    );
+    if (totalBps > 10_000) {
       throw new BadRequestException(
-        `Total royalty BPS (${this.config.creatorRoyaltyBps + platformBps}) exceeds protocol maximum of 10000.`,
+        `Total royalty BPS (${totalBps}) exceeds protocol maximum of 10000.`,
       );
     }
   }

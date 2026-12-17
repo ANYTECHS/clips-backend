@@ -75,7 +75,7 @@ export class RoyaltyConfigurationService {
    */
   calculateRoyalty(salePrice: number, royaltyBps: number): number {
     this.validateRoyaltyBps(royaltyBps);
-    if (!Number.isInteger(salePrice) || salePrice < 0) {
+    if (!Number.isSafeInteger(salePrice) || salePrice < 0) {
       throw new BadRequestException(
         `Invalid salePrice: ${salePrice}. Must be a non-negative integer.`,
       );
