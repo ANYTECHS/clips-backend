@@ -385,6 +385,30 @@ Example healthy response:
 }
 ```
 
+### `GET /health/soroban`
+
+Checks that the configured NFT contract is a valid Soroban contract address and
+responds to its `version()` and `name()` read-only views on the configured
+`STELLAR_NETWORK`. Returns HTTP 200 when healthy and HTTP 503 when the contract
+is missing, invalid, unreachable, or returns invalid data.
+
+```bash
+curl https://api.clipcash.app/health/soroban
+```
+
+Example healthy response:
+
+```json
+{
+  "status": "healthy",
+  "network": "testnet",
+  "contractId": "C...",
+  "version": "1.0.0",
+  "collectionName": "ClipCash NFTs",
+  "rpcReachable": true
+}
+```
+
 ### `GET /metrics`
 
 Prometheus-compatible metrics endpoint, protected by `METRICS_TOKEN`:

@@ -16,7 +16,9 @@ jest.mock('@stellar/stellar-sdk', () => {
   const mockBuilder = {
     addOperation: jest.fn().mockReturnThis(),
     setTimeout: jest.fn().mockReturnThis(),
-    build: jest.fn().mockReturnValue({ toXDR: mockToXDR }),
+    build: jest
+      .fn()
+      .mockReturnValue({ toXDR: (...args: unknown[]) => mockToXDR(...args) }),
   };
 
   const sdkShape = {
@@ -244,19 +246,13 @@ describe('NftTransferHistoryService (Issue #841)', () => {
     nftTransfer: {
       count: jest.fn(),
       findMany: jest.fn(),
-      upsert: jest.fn(),
     },
   };
-  const stellarService = {
-    rpcUrl: 'https://soroban-testnet.stellar.org',
-  };
-
   let service: NftTransferHistoryService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.NFT_TRANSFER_INDEXER_DISABLED = 'true';
-    service = new NftTransferHistoryService(prisma as any, stellarService as any);
+    service = new NftTransferHistoryService(prisma as any);
   });
 
   it('returns transfers ordered by timestamp with pagination', async () => {
@@ -293,7 +289,7 @@ describe('NftTransferHistoryService (Issue #841)', () => {
     expect(prisma.nftTransfer.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { tokenId: 42 },
-        orderBy: { transferredAt: 'desc' },
+        orderBy: [{ transferredAt: 'desc' }, { eventIndex: 'desc' }],
         skip: 0,
         take: 20,
       }),

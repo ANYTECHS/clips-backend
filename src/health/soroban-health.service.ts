@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import StellarSdk from '@stellar/stellar-sdk';
+import StellarSdk, { StrKey } from '@stellar/stellar-sdk';
 import { StellarService } from '../stellar/stellar.service';
 import {
   CircuitBreakerService,
@@ -51,7 +51,7 @@ export class SorobanHealthService {
       };
     }
 
-    if (!contractId.startsWith('C') || contractId.length < 56) {
+    if (!StrKey.isValidContract(contractId)) {
       return {
         status: 'unhealthy',
         network,
@@ -59,14 +59,14 @@ export class SorobanHealthService {
         version: null,
         collectionName: null,
         rpcReachable: false,
-        error: 'Configured contract ID does not look like a valid Soroban address',
+        error: 'Configured contract ID is not a valid Soroban contract address',
       };
     }
 
     try {
       const [version, collectionName] = await Promise.all([
-        this.callViewString('version'),
-        this.callViewString('name'),
+        this.callViewString(contractId, 'version'),
+        this.callViewString(contractId, 'name'),
       ]);
 
       return {
@@ -92,8 +92,10 @@ export class SorobanHealthService {
     }
   }
 
-  private async callViewString(fnName: string): Promise<string> {
-    const contractId = process.env.SOROBAN_NFT_CONTRACT_ID!.trim();
+  private async callViewString(
+    contractId: string,
+    fnName: string,
+  ): Promise<string> {
     const server = new StellarSdk.rpc.Server(this.stellarService.rpcUrl);
     const contract = new StellarSdk.Contract(contractId);
     const op = contract.call(fnName);
@@ -116,16 +118,25 @@ export class SorobanHealthService {
       async () => server.simulateTransaction(tx),
     );
 
-    if ((simulation as { error?: string }).error) {
-      throw new Error((simulation as { error: string }).error);
+    const result = simulation as {
+      error?: string;
+      results?: Array<{ xdr?: string }>;
+    };
+    if (result.error) {
+      throw new Error(`Simulation failed for ${fnName}(): ${result.error}`);
     }
 
-    const results = (simulation as { results?: Array<{ xdr: string }> }).results;
-    if (!results?.[0]?.xdr) {
+    const xdr = result.results?.[0]?.xdr;
+    if (!xdr) {
       throw new Error(`No return value from ${fnName}()`);
     }
 
-    const returnValue = StellarSdk.xdr.ScVal.fromXDR(results[0].xdr, 'base64');
-    return String(StellarSdk.scValToNative(returnValue));
+    const returnValue = StellarSdk.xdr.ScVal.fromXDR(xdr, 'base64');
+    const value = StellarSdk.scValToNative(returnValue);
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new Error(`${fnName}() returned an invalid string value`);
+    }
+
+    return value;
   }
 }

@@ -1,3 +1,4 @@
+import { HttpException, HttpStatus } from '@nestjs/common';
 import { HealthController } from './health.controller';
 
 describe('HealthController — worker shutdown reflection (Issue #975)', () => {
@@ -66,5 +67,42 @@ describe('HealthController — worker shutdown reflection (Issue #975)', () => {
 
     const result = await controller.checkQueueHealth();
     expect(result.status).toBe('degraded');
+  });
+
+  it('returns the configured Soroban contract health when healthy', async () => {
+    const result = {
+      status: 'healthy',
+      network: 'testnet',
+      contractId: 'contract-id',
+      version: '1.0.0',
+      collectionName: 'ClipCash NFTs',
+      rpcReachable: true,
+    };
+    mockSorobanHealthService.check.mockResolvedValue(result);
+
+    await expect(controller.checkSoroban()).resolves.toEqual(result);
+  });
+
+  it('returns HTTP 503 with the health result when the Soroban contract is unhealthy', async () => {
+    const result = {
+      status: 'unhealthy',
+      network: 'testnet',
+      contractId: '',
+      version: null,
+      collectionName: null,
+      rpcReachable: false,
+      error: 'SOROBAN_NFT_CONTRACT_ID is not configured',
+    };
+    mockSorobanHealthService.check.mockResolvedValue(result);
+
+    const error = await controller
+      .checkSoroban()
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+    expect((error as HttpException).getResponse()).toEqual(result);
   });
 });
