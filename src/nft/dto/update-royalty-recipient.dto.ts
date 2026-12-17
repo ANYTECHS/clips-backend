@@ -30,4 +30,10 @@ export class UpdateRoyaltyRecipientResponseDto {
 
   @ApiProperty({ example: true, description: 'Success flag' })
   updated!: boolean;
+
+  @ApiProperty({
+    example: 'RoyaltyRecipientUpdated',
+    description: 'Name of the Soroban event emitted for this update',
+  })
+  event!: string;
 }

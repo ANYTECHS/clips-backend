@@ -72,6 +72,7 @@ export class NftService {
   private readonly logger = new Logger(NftService.name);
   private readonly customTokenUris = new Map<string, string>();
   private readonly royaltyRecipients = new Map<string, string>();
+  private readonly emittedEvents: Array<Record<string, unknown>> = [];
   private readonly updatedMetadata = new Set<string>();
   private platformRoyaltyBps?: number;
   private readonly platformBpsMap = new Map<string, number>();
@@ -292,21 +293,25 @@ export class NftService {
   }
 
   /**
-   * Update royalty recipient address for an NFT token (Issue #672).
+   * Update royalty recipient address for an NFT token (Issue #1470).
+   * Verifies the current recipient before replacing the stored address and
+   * emits a `RoyaltyRecipientUpdated` event.
    */
   async updateRoyaltyRecipient(
     tokenId: string,
     newRecipient: string,
     currentRecipient?: string,
   ): Promise<UpdateRoyaltyRecipientResponseDto> {
-    if (!tokenId) {
-      throw new BadRequestException('Token ID is required');
+    if (!tokenId || !/^\d+$/.test(tokenId)) {
+      throw new BadRequestException('Token ID must be a positive integer');
     }
-    if (!newRecipient) {
-      throw new BadRequestException('New recipient wallet address is required');
+    // Stellar public keys are 56-char StrKeys starting with G. Checksum
+    // verification happens in the controller DTO via @IsStellarAddress().
+    if (!newRecipient || !/^G[A-Z0-9]{55}$/.test(newRecipient)) {
+      throw new BadRequestException('New recipient must be a valid Stellar wallet address');
     }
 
-    const existingRecipient = this.royaltyRecipients.get(tokenId);
+    const existingRecipient = this.royaltyRecipients.get(tokenId) ?? null;
     if (
       existingRecipient &&
       currentRecipient &&
@@ -318,6 +323,13 @@ export class NftService {
     }
 
     this.royaltyRecipients.set(tokenId, newRecipient);
+    const event = {
+      type: 'RoyaltyRecipientUpdated',
+      token_id: tokenId,
+      old_recipient: existingRecipient,
+      new_recipient: newRecipient,
+    };
+    this.emittedEvents.push(event);
     this.logger.log(
       `Updated royalty recipient for token ${tokenId} to ${newRecipient} (Emitted RoyaltyRecipientUpdated)`,
     );
@@ -326,7 +338,22 @@ export class NftService {
       tokenId,
       newRecipient,
       updated: true,
+      event: event.type,
     };
+  }
+
+  /** Snake-case alias matching the Soroban `update_royalty_recipient` function. */
+  async update_royalty_recipient(
+    tokenId: string,
+    newRecipient: string,
+    currentRecipient?: string,
+  ): Promise<UpdateRoyaltyRecipientResponseDto> {
+    return this.updateRoyaltyRecipient(tokenId, newRecipient, currentRecipient);
+  }
+
+  /** Soroban events emitted by this service, in order. */
+  getEmittedEvents(): Array<Record<string, unknown>> {
+    return [...this.emittedEvents];
   }
 
   /**
