@@ -89,6 +89,7 @@ model Clip {
   duration      Float
   viralityScore Float?
   royaltyBps    Int?       @default(1000)
+  isSoulbound   Boolean    @default(false)
   selected      Boolean    @default(false)
   postStatus    Json?
   postedAt      DateTime?

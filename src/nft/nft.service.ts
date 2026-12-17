@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NftConfig } from './nft.config';
 import { CreateMintDto } from './dto/mint-clip.dto';
 import {
@@ -53,6 +54,7 @@ export interface MintTransaction {
   collectionId: string;
   metadataUri: string;
   royalties: RoyaltyRecipient[];
+  isSoulbound: boolean;
   /** ISO timestamp when the payload was constructed */
   builtAt: string;
 }
@@ -85,6 +87,7 @@ export class NftService {
     @Optional() private readonly clipsService?: ClipsService,
     @Optional() private readonly gasMetricsService?: GasMetricsService,
     @Optional() private readonly contractPauseService?: ContractPauseService,
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -180,6 +183,7 @@ export class NftService {
       collectionId: dto.collectionId ?? 'viral-clips',
       metadataUri: dto.metadataUri ?? '',
       royalties,
+      isSoulbound: dto.isSoulbound ?? false,
       builtAt: new Date().toISOString(),
     };
 
@@ -271,6 +275,7 @@ export class NftService {
           metadataUri:
             item.metadataUri ?? `https://clips.cash/metadata/${item.clipId}`,
           royaltyBps: dto.royaltyBps,
+          isSoulbound: item.isSoulbound,
         });
 
         mintedTokenIds.push(item.clipId);
@@ -306,6 +311,8 @@ export class NftService {
       throw new BadRequestException('New recipient wallet address is required');
     }
 
+    const existingRecipient =
+      this.royaltyRecipients.get(tokenId) ?? currentRecipient ?? null;
     const existingRecipient = this.royaltyRecipients.get(tokenId);
     if (
       existingRecipient &&
@@ -318,14 +325,20 @@ export class NftService {
     }
 
     this.royaltyRecipients.set(tokenId, newRecipient);
+    const event = {
+      name: 'RoyaltyRecipientUpdated' as const,
+      data: { tokenId, oldRecipient: existingRecipient, newRecipient },
+    };
+    this.eventEmitter?.emit('RoyaltyRecipientUpdated', event.data);
     this.logger.log(
-      `Updated royalty recipient for token ${tokenId} to ${newRecipient} (Emitted RoyaltyRecipientUpdated)`,
+      `RoyaltyRecipientUpdated token=${tokenId} old=${existingRecipient ?? 'none'} new=${newRecipient}`,
     );
 
     return {
       tokenId,
       newRecipient,
       updated: true,
+      event,
     };
   }
 
@@ -488,6 +501,10 @@ export class NftService {
       );
     }
 
+    const creatorRoyaltyAmount =
+      (salePriceBigInt * BigInt(creatorBps)) / 10000n;
+    const platformRoyaltyAmount =
+      (salePriceBigInt * BigInt(platformBps)) / 10000n;
     const creatorRoyaltyAmount = checkedRoyaltyAmountBigInt(
       salePriceBigInt,
       creatorBps,
@@ -621,6 +638,11 @@ export class NftService {
         'PLATFORM_WALLET_ADDRESS is not configured. Cannot process NFT operations.',
       );
     }
+    const platformBps = this.getPlatformRoyaltyBps();
+    if (platformBps < 0 || this.config.creatorRoyaltyBps < 0) {
+      throw new BadRequestException('Royalty bps values must be non-negative.');
+    }
+    if (this.config.creatorRoyaltyBps + platformBps > 10000) {
     const totalBps = checkedBpsAdd(
       this.config.creatorRoyaltyBps,
       this.getPlatformRoyaltyBps(),

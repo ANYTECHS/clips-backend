@@ -48,6 +48,7 @@ export interface PrepareMintTxResult {
   walletAddress: string;
   metadataUri: string;
   royaltyBps: number;
+  isSoulbound: boolean;
 }
 
 @Injectable()
@@ -173,6 +174,7 @@ export class NftMintService {
     clipId: number,
     walletAddress: string,
     collectionId?: string,
+    isSoulbound = false,
   ): Promise<PrepareMintTxResult> {
     const addrValidation = this.stellarService.validateAddress(walletAddress);
     if (!addrValidation.valid) {
@@ -250,6 +252,7 @@ export class NftMintService {
         collectionId: selectedCollectionId,
         nftStatus: 'minting',
         mintWalletAddress: walletAddress,
+        isSoulbound,
         ...(collection.royaltyBps !== null
           ? { royaltyBps: collection.royaltyBps }
           : {}),
@@ -267,6 +270,7 @@ export class NftMintService {
       platformWallet: this.nftConfig.platformWallet,
       platformRoyaltyBps,
       network: this.stellarService.network,
+      isSoulbound,
     });
 
     this.logger.log(
@@ -282,9 +286,9 @@ export class NftMintService {
       walletAddress,
       metadataUri,
       royaltyBps,
+      isSoulbound,
     };
   }
-
 
   async validateClipOwner(clipId: number, userId: number): Promise<void> {
     const clip = await this.prisma.clip.findUnique({
@@ -298,8 +302,7 @@ export class NftMintService {
   }
 
   async assertMintCooldown(walletAddress: string): Promise<void> {
-    const cooldownSeconds =
-      this.nftConfig.nftMintWalletCooldownSeconds ?? 60;
+    const cooldownSeconds = this.nftConfig.nftMintWalletCooldownSeconds ?? 60;
     if (cooldownSeconds <= 0) return;
 
     const lastMint = await this.prisma.nftWalletMintCooldown.findUnique({
@@ -310,7 +313,9 @@ export class NftMintService {
     const retryAt = new Date(
       lastMint.lastMintAt.getTime() + cooldownSeconds * 1000,
     );
-    const retryAfterSeconds = Math.ceil((retryAt.getTime() - Date.now()) / 1000);
+    const retryAfterSeconds = Math.ceil(
+      (retryAt.getTime() - Date.now()) / 1000,
+    );
     if (retryAfterSeconds <= 0) return;
 
     throw new HttpException(
@@ -338,7 +343,12 @@ export class NftMintService {
     clipId: number,
     mintAddress: string,
     onChainOwnerAddress: string,
-  ): Promise<{ clipId: number; mintAddress: string; mintedAt: Date; nftStatus: string }> {
+  ): Promise<{
+    clipId: number;
+    mintAddress: string;
+    mintedAt: Date;
+    nftStatus: string;
+  }> {
     const clip = await this.prisma.clip.findUnique({ where: { id: clipId } });
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
     if (clip.mintAddress || clip.nftStatus === 'minted')
@@ -500,6 +510,7 @@ export class NftMintService {
     contractId: string;
     metadataUri: string;
     royaltyBps: number;
+    isSoulbound: boolean;
     creatorRoyaltyBps: number;
     platformWallet: string;
     platformRoyaltyBps: number;
@@ -529,7 +540,10 @@ export class NftMintService {
       ]),
     ]);
 
-    const royaltyExtension = mapOf([['recipients', recipientsVec]]);
+    const royaltyExtension = mapOf([
+      ['recipients', recipientsVec],
+      ['is_soulbound', nativeToScVal(params.isSoulbound, { type: 'bool' })],
+    ]);
 
     const args: xdr.ScVal[] = [
       nativeToScVal(params.walletAddress, { type: 'address' }),
