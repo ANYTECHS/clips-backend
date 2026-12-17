@@ -22,6 +22,8 @@ import {
   RoyaltyPaidEventResponse,
 } from './dto/prepare-transfer.dto';
 import { ContractPauseService } from '../blockchain/contract-pause.service';
+import { MintTransactionRetryService } from './mint-transaction-retry.service';
+import { NftMintStatusService } from './nft-mint-status.service';
 
 /**
  * A single royalty recipient entry.
@@ -75,6 +77,8 @@ export class NftService {
     @Optional() private readonly clipsService?: ClipsService,
     @Optional() private readonly gasMetricsService?: GasMetricsService,
     @Optional() private readonly contractPauseService?: ContractPauseService,
+    @Optional() private readonly mintRetryService?: MintTransactionRetryService,
+    @Optional() private readonly mintStatusService?: NftMintStatusService,
   ) {}
 
   /**
@@ -135,6 +139,16 @@ export class NftService {
       );
     }
 
+    // Prevent duplicate submissions: a clip whose transaction is already
+    // submitted or confirmed must not be submitted again.
+    if (this.mintRetryService && !isNaN(Number(dto.clipId))) {
+      if (await this.mintRetryService.isDuplicateSubmission(Number(dto.clipId))) {
+        throw new ConflictException(
+          `Clip ${dto.clipId} already has a submitted or confirmed mint transaction`,
+        );
+      }
+    }
+
     this.clipMintStatus.set(dto.clipId, { nftStatus: 'minting' });
 
     const numericClipId = !isNaN(Number(dto.clipId)) ? Number(dto.clipId) : null;
@@ -171,6 +185,10 @@ export class NftService {
     let txHash: string;
     try {
       txHash = await this.submitTransaction(transaction);
+      if (this.mintStatusService && numericClipId !== null) {
+        await this.mintStatusService.markSubmitted(numericClipId, txHash);
+        await this.mintStatusService.markConfirmed(numericClipId);
+      }
       if (this.clipsService && numericClipId !== null) {
         await this.clipsService.markMinted(numericClipId, txHash);
       }
@@ -179,6 +197,11 @@ export class NftService {
       const message = err instanceof Error ? err.message : String(err);
       if (this.clipsService && numericClipId !== null) {
         await this.clipsService.markMintFailed(numericClipId, message);
+      }
+      // Record the failure with bounded retries and exponential backoff; a clip
+      // that exhausts its retries is marked permanently failed.
+      if (this.mintRetryService && numericClipId !== null) {
+        await this.mintRetryService.handleFailure(numericClipId, message);
       }
       throw err;
     }

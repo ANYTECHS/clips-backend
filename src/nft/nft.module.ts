@@ -38,6 +38,8 @@ import { NftFreezeAdminGuard } from './guards/nft-freeze-admin.guard';
 import { NftCollectionService } from './nft-collection.service';
 import { NftCollectionController } from './nft-collection.controller';
 import { NftMintStatusService } from './nft-mint-status.service';
+import { NftMetadataValidationService } from './nft-metadata-validation.service';
+import { MintTransactionRetryService } from './mint-transaction-retry.service';
 import { NftStandardQueriesService } from './nft-standard-queries.service';
 import { NftStandardQueriesController } from './nft-standard-queries.controller';
 import { SorobanFeeEstimationService } from './soroban-fee-estimation.service';
@@ -80,6 +82,8 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     ClaimRoyaltyService,
     RoyaltyClaimHistoryService,
     NftMintStatusService,
+    NftMetadataValidationService,
+    MintTransactionRetryService,
     NftCollectionService,
     NftStandardQueriesService,
     SorobanFeeEstimationService,
@@ -116,6 +120,8 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     ClaimRoyaltyService,
     RoyaltyClaimHistoryService,
     NftMintStatusService,
+    NftMetadataValidationService,
+    MintTransactionRetryService,
     NftCollectionService,
     NftStandardQueriesService,
     SorobanFeeEstimationService,

@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   NotFoundException,
+  Optional,
   Param,
   ParseIntPipe,
   Patch,
@@ -134,6 +135,8 @@ import { NftOwnershipService } from './nft-ownership.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RoyaltyConfigurationService } from './royalty-configuration.service';
 import { MintSignatureVerificationService } from './mint-signature-verification.service';
+import { NftMintStatusService } from './nft-mint-status.service';
+import { NftMetadataValidationService } from './nft-metadata-validation.service';
 import {
   MintStatusResponseDto,
   MintStatusNotFoundDto,
@@ -220,6 +223,9 @@ export class NftController {
     private readonly claimRoyaltyService: ClaimRoyaltyService,
     private readonly royaltyClaimHistoryService: RoyaltyClaimHistoryService,
     private readonly nftMintEnqueueService: NftMintEnqueueService,
+    @Optional() private readonly nftMintStatusService?: NftMintStatusService,
+    @Optional()
+    private readonly nftMetadataValidationService?: NftMetadataValidationService,
   ) {}
 
   @Auth()
@@ -644,6 +650,15 @@ export class NftController {
       dto.metadataUri ??
       (await this.nftMintService.uploadMetadataToIPFS(dto.clipId, collectionId))
         .metadataUri;
+
+    // Reject malformed metadata before any mint transaction is built.
+    const uriCheck = this.nftMetadataValidationService?.validateMetadataUri(metadataUri);
+    if (uriCheck && !uriCheck.valid) {
+      throw new BadRequestException({
+        message: 'Invalid NFT metadata URI',
+        errors: uriCheck.errors,
+      });
+    }
 
     await this.prisma.clip.update({
       where: { id: dto.clipId },
@@ -2939,7 +2954,7 @@ export class NftController {
   async getMintStatus(
     @Param('id', ParseIntPipe) clipId: number,
   ): Promise<MintStatusResponseDto> {
-    return this.nftMintStatusService.getOrCreate(
+    return this.nftMintStatusService!.getOrCreate(
       clipId,
     ) as Promise<MintStatusResponseDto>;
   }
@@ -2997,7 +3012,7 @@ export class NftController {
     @Param('id', ParseIntPipe) _clipId: number,
     @Body() dto: ValidateNftMetadataDto,
   ): MetadataValidationResponseDto {
-    return this.nftMetadataValidationService.validate(
+    return this.nftMetadataValidationService!.validate(
       dto.metadata,
     ) as MetadataValidationResponseDto;
   }
