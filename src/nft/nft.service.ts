@@ -175,10 +175,11 @@ export class NftService {
       dto.recipients,
     );
 
+    const metadataUri = dto.metadataUri ?? '';
     const transaction: MintTransaction = {
       clipId: dto.clipId,
       collectionId: dto.collectionId ?? 'viral-clips',
-      metadataUri: dto.metadataUri ?? '',
+      metadataUri,
       royalties,
       builtAt: new Date().toISOString(),
     };
@@ -186,6 +187,10 @@ export class NftService {
     let txHash: string;
     try {
       txHash = await this.submitTransaction(transaction);
+      if (metadataUri) {
+        // Persist custom token URI per clip so each NFT can resolve its own metadata.
+        this.customTokenUris.set(dto.clipId, metadataUri);
+      }
       if (this.clipsService && numericClipId !== null) {
         await this.clipsService.markMinted(numericClipId, txHash);
       }
