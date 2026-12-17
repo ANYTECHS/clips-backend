@@ -1,8 +1,8 @@
 /**
  * Earnings integration smoke test.
  *
- * Verifies that EarningsAggregationService correctly wires with
- * EarningsService, CurrencyConversionService, and RedisService.
+ * Verifies that EarningsAggregationService wires with EarningsService,
+ * PayoutSummaryService, EarningsCacheService, and CurrencyConversionService.
  */
 import { Test, TestingModule } from '@nestjs/testing';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -11,6 +11,7 @@ import { EarningsCacheService } from '../src/earnings/earnings-cache.service';
 import { EarningsAggregationService } from '../src/earnings/earnings-aggregation.service';
 import { EarningsExportService } from '../src/earnings/earnings-export.service';
 import { CurrencyConversionService } from '../src/earnings/currency-conversion.service';
+import { PayoutSummaryService } from '../src/earnings/payout-summary.service';
 import { TaxReportExportService } from '../src/earnings/tax-report-export.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RedisService } from '../src/redis/redis.service';
@@ -20,6 +21,7 @@ import { Currency } from '../src/earnings/earnings.types';
 
 describe('EarningsAggregationService (integration)', () => {
   let earningsAggregation: EarningsAggregationService;
+  let earningsService: EarningsService;
   let earningsExport: EarningsExportService;
   let prisma: any;
 
@@ -54,6 +56,7 @@ describe('EarningsAggregationService (integration)', () => {
         EarningsAggregationService,
         EarningsExportService,
         CurrencyConversionService,
+        PayoutSummaryService,
         TaxReportExportService,
         { provide: PrismaService, useValue: prisma },
         {
@@ -83,6 +86,7 @@ describe('EarningsAggregationService (integration)', () => {
 
     earningsAggregation = module.get(EarningsAggregationService);
     earningsExport = module.get(EarningsExportService);
+    earningsService = module.get(EarningsService);
   });
 
   describe('getUserTotalEarnings', () => {
@@ -124,7 +128,7 @@ describe('EarningsAggregationService (integration)', () => {
         clip: { video: { userId: 999 } }, // different user
       });
 
-      await expect(earningsAggregation.softDelete(1, 1)).rejects.toThrow(
+      await expect(earningsService.softDelete(1, 1)).rejects.toThrow(
         /not found/i,
       );
     });
@@ -136,7 +140,7 @@ describe('EarningsAggregationService (integration)', () => {
         clip: { video: { userId: 1 } },
       });
 
-      await expect(earningsAggregation.softDelete(1, 1)).rejects.toThrow(
+      await expect(earningsService.softDelete(1, 1)).rejects.toThrow(
         /not found/i,
       );
     });

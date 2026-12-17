@@ -11,6 +11,25 @@ export interface EarningsBreakdown {
   subscriptions: number;
 }
 
+/**
+ * Lifetime earnings summary shown to users and used for payout eligibility.
+ * `totalPaidOut` / `availableBalance` are payout figures supplied by
+ * PayoutSummaryService; aggregation only owns `totalEarned`.
+ */
+export interface UserEarningsSummary {
+  totalEarned: number;
+  totalPaidOut: number;
+  availableBalance: number;
+  currency: string;
+}
+
+/** Currency-aware cached total produced by EarningsAggregationService. */
+export interface UserCurrencyTotal {
+  total: number;
+  currency: Currency;
+  breakdown: EarningsBreakdown;
+}
+
 export interface UserTotalEarnings {
   total: number;
   currency: Currency;

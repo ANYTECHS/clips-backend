@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { EarningsService } from './earnings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -15,24 +16,14 @@ describe('EarningsService', () => {
   beforeEach(async () => {
     prisma = {
       earning: {
-        aggregate: jest.fn(),
-        findMany: jest.fn(),
         create: jest.fn(),
         findUnique: jest.fn(),
+        update: jest.fn(),
       },
-      payout: { aggregate: jest.fn() },
       clip: { findUnique: jest.fn() },
     };
-    cache = {
-      getSummary: jest.fn().mockResolvedValue(null),
-      setSummary: jest.fn(),
-      getTotal: jest.fn().mockResolvedValue(null),
-      setTotal: jest.fn(),
-      invalidate: jest.fn(),
-    };
-    eventEmitter = {
-      emit: jest.fn(),
-    };
+    cache = { invalidate: jest.fn() };
+    eventEmitter = { emit: jest.fn() };
     currencyService = {
       getBaseCurrency: jest.fn().mockReturnValue('USD'),
       validateCurrency: jest.fn(),
@@ -56,69 +47,10 @@ describe('EarningsService', () => {
     expect(service).toBeDefined();
   });
 
-  describe('getUserTotalEarnings', () => {
-    it('returns cached result when available', async () => {
-      const cached = {
-        totalEarned: 100,
-        totalPaidOut: 50,
-        availableBalance: 50,
-        currency: 'USD',
-      };
-      cache.getSummary.mockResolvedValue(cached);
-
-      const result = await service.getUserTotalEarnings(1);
-      expect(result).toEqual(cached);
-      expect(prisma.earning.aggregate).not.toHaveBeenCalled();
-    });
-
-    it('computes from database when cache miss', async () => {
-      prisma.earning.aggregate.mockResolvedValue({
-        _sum: { amountInBaseCurrency: 200 },
-      });
-      prisma.payout.aggregate.mockResolvedValue({ _sum: { amount: 80 } });
-
-      const result = await service.getUserTotalEarnings(1);
-      expect(result.totalEarned).toBe(200);
-      expect(result.totalPaidOut).toBe(80);
-      expect(result.availableBalance).toBe(120);
-      expect(cache.setSummary).toHaveBeenCalled();
-    });
-  });
-
-  describe('getUserTotalEarningsCached', () => {
-    it('returns cached result when available', async () => {
-      const cached = { total: 2500.5, currency: 'USD' };
-      cache.getTotal.mockResolvedValue(cached);
-
-      const result = await service.getUserTotalEarningsCached(1);
-      expect(result).toEqual(cached);
-      expect(prisma.earning.aggregate).not.toHaveBeenCalled();
-    });
-
-    it('computes from database when cache miss and sets cache', async () => {
-      prisma.earning.aggregate.mockResolvedValue({
-        _sum: { amountInBaseCurrency: 1250.5 },
-      });
-
-      const result = await service.getUserTotalEarningsCached(1);
-      expect(result.total).toBe(1250.5);
-      expect(result.currency).toBe('USD');
-      expect(cache.setTotal).toHaveBeenCalledWith(1, {
-        total: 1250.5,
-        currency: 'USD',
-      });
-    });
-
-    it('recovers gracefully when cache returns null (Redis down)', async () => {
-      cache.getTotal.mockResolvedValue(null);
-      cache.setTotal.mockResolvedValue(undefined);
-      prisma.earning.aggregate.mockResolvedValue({
-        _sum: { amountInBaseCurrency: 500 },
-      });
-
-      const result = await service.getUserTotalEarningsCached(1);
-      expect(result.total).toBe(500);
-      expect(result.currency).toBe('USD');
+  describe('invalidateUserEarningsCache', () => {
+    it('delegates to the cache layer', async () => {
+      await service.invalidateUserEarningsCache(42);
+      expect(cache.invalidate).toHaveBeenCalledWith(42);
     });
   });
 
@@ -142,17 +74,119 @@ describe('EarningsService', () => {
         source: 'test',
       });
 
-      expect(redis.del).toHaveBeenCalledWith('earnings:total:5', 'earnings:user:5:total');
-      expect(eventEmitter.emit).toHaveBeenCalledWith('earnings.updated', {
-        userId: 5,
-        earningId: 10,
-        amount: 150,
-        currency: 'USD',
-      });
       expect(cache.invalidate).toHaveBeenCalledWith(42);
       expect(eventEmitter.emit).toHaveBeenCalledWith(
         'earnings.updated',
         expect.objectContaining({ userId: 42, earningId: 1 }),
+      );
+    });
+
+    it('converts non-base currencies before persisting', async () => {
+      currencyService.getBaseCurrency.mockReturnValue('USD');
+      currencyService.convertToBaseCurrency.mockResolvedValue({
+        amountInBaseCurrency: 11.5,
+        rate: 0.92,
+      });
+      prisma.earning.create.mockResolvedValue({ id: 2 });
+      prisma.clip.findUnique.mockResolvedValue(null);
+
+      await service.createEarning({
+        clipId: 10,
+        amount: 10,
+        currency: 'eur',
+        date: new Date(),
+      });
+
+      expect(currencyService.validateCurrency).toHaveBeenCalledWith('EUR');
+      expect(prisma.earning.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            currency: 'EUR',
+            amountInBaseCurrency: 11.5,
+            exchangeRate: 0.92,
+          }),
+        }),
+      );
+    });
+  });
+
+  describe('softDelete', () => {
+    it('sets deletedAt and invalidates the cache', async () => {
+      prisma.earning.findUnique.mockResolvedValue({
+        id: 1,
+        deletedAt: null,
+        clip: { video: { userId: 42 } },
+      });
+      prisma.earning.update.mockResolvedValue({ id: 1, deletedAt: new Date() });
+
+      const result = await service.softDelete(1, 42);
+
+      expect(result.message).toMatch(/deleted/i);
+      expect(prisma.earning.update).toHaveBeenCalledWith({
+        where: { id: 1 },
+        data: { deletedAt: expect.any(Date) },
+      });
+      expect(cache.invalidate).toHaveBeenCalledWith(42);
+    });
+
+    it('throws for missing, foreign, or already-deleted earnings', async () => {
+      prisma.earning.findUnique.mockResolvedValue(null);
+      await expect(service.softDelete(1, 42)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+
+      prisma.earning.findUnique.mockResolvedValue({
+        id: 1,
+        deletedAt: null,
+        clip: { video: { userId: 99 } },
+      });
+      await expect(service.softDelete(1, 42)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+
+      prisma.earning.findUnique.mockResolvedValue({
+        id: 1,
+        deletedAt: new Date(),
+        clip: { video: { userId: 42 } },
+      });
+      await expect(service.softDelete(1, 42)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('restore', () => {
+    it('clears deletedAt for admin recovery', async () => {
+      prisma.earning.findUnique.mockResolvedValue({
+        id: 5,
+        deletedAt: new Date(),
+        clip: { video: { userId: 7 } },
+      });
+      prisma.earning.update.mockResolvedValue({ id: 5, deletedAt: null });
+
+      const result = await service.restore(5);
+
+      expect(result).toEqual({
+        message: 'Earning restored successfully',
+        id: 5,
+        deletedAt: null,
+      });
+      expect(prisma.earning.update).toHaveBeenCalledWith({
+        where: { id: 5 },
+        data: { deletedAt: null },
+      });
+      expect(cache.invalidate).toHaveBeenCalledWith(7);
+    });
+
+    it('throws when the earning is not soft-deleted', async () => {
+      prisma.earning.findUnique.mockResolvedValue({
+        id: 5,
+        deletedAt: null,
+        clip: { video: { userId: 7 } },
+      });
+
+      await expect(service.restore(5)).rejects.toBeInstanceOf(
+        NotFoundException,
       );
     });
   });

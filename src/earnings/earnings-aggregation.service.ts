@@ -1,16 +1,22 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { Currency, EarningsBreakdown } from './earnings.types';
+import { Currency, EarningsBreakdown, UserEarningsSummary } from './earnings.types';
 import { CurrencyConversionService } from './currency-conversion.service';
-import { RedisService } from '../redis/redis.service';
-import { ConfigService } from '../config/config.service';
+import { EarningsCacheService } from './earnings-cache.service';
+import { PayoutSummaryService } from './payout-summary.service';
 
-export interface EarningsBreakdownResult {
-  royalties: number;
-  subscriptions: number;
-}
-
+/**
+ * Read-path aggregation for earnings: totals, per-period and per-platform
+ * breakdowns, dashboard composition, and monthly summaries.
+ *
+ * Payout figures come exclusively from PayoutSummaryService and record
+ * mutations (create / soft-delete / restore) live in EarningsService, so this
+ * class never mixes export or write responsibilities in (Issue #1516).
+ */
 @Injectable()
 export class EarningsAggregationService {
   private readonly logger = new Logger(EarningsAggregationService.name);
@@ -18,25 +24,9 @@ export class EarningsAggregationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly currencyConversion: CurrencyConversionService,
-    private readonly redisService: RedisService,
-    private readonly config: ConfigService,
+    private readonly cache: EarningsCacheService,
+    private readonly payoutSummary: PayoutSummaryService,
   ) {}
-
-  private getCacheKey(userId: number, targetCurrency: Currency): string {
-    return `earnings:user:${userId}:total:${targetCurrency}`;
-  }
-
-  public async invalidateUserEarningsCache(userId: number): Promise<void> {
-    const currencies = Object.values(Currency);
-    for (const currency of currencies) {
-      const key = this.getCacheKey(userId, currency);
-      try {
-        await this.redisService.del(key);
-      } catch (err) {
-        this.logger.error(`Redis error deleting cache: ${err.message}`);
-      }
-    }
-  }
 
   private userEarningsWhere(userId: number) {
     return {
@@ -85,23 +75,95 @@ export class EarningsAggregationService {
     return { total, breakdown: { royalties, subscriptions } };
   }
 
+  /**
+   * Full lifetime earnings summary for a user: earned, paid out, and the
+   * available balance. Served from Redis when available; falls back to
+   * PostgreSQL on miss or Redis failure. Response shape is identical
+   * regardless of cache source.
+   */
+  async getUserEarningsSummary(
+    userId: number,
+    tx?: any,
+  ): Promise<UserEarningsSummary> {
+    if (!tx) {
+      const cached = await this.cache.getSummary(userId);
+      if (cached) {
+        return cached;
+      }
+    }
+
+    const totalEarned = await this.getUserTotalEarningsFromDb(userId, tx);
+    const paid = await this.payoutSummary.getTotalPaidOut(userId, tx);
+
+    const result: UserEarningsSummary = {
+      totalEarned,
+      totalPaidOut: paid,
+      availableBalance: totalEarned - paid,
+      currency: 'USD',
+    };
+
+    if (!tx) {
+      await this.cache.setSummary(userId, result);
+    }
+
+    return result;
+  }
+
+  async getAvailableBalance(userId: number): Promise<number> {
+    const summary = await this.getUserEarningsSummary(userId);
+    return summary.availableBalance;
+  }
+
+  /**
+   * Lightweight cached total used by GET /earnings.
+   * Identical response whether data comes from Redis or PostgreSQL.
+   */
+  async getUserTotalEarningsCached(
+    userId: number,
+  ): Promise<{ total: number; currency: string }> {
+    const cached = await this.cache.getTotal(userId);
+    if (cached) {
+      return cached;
+    }
+
+    const total = await this.getUserTotalEarningsFromDb(userId);
+    const result = {
+      total,
+      currency: 'USD',
+    };
+
+    await this.cache.setTotal(userId, result);
+    return result;
+  }
+
+  async getUserTotalEarningsFromDb(userId: number, tx?: any): Promise<number> {
+    const client = tx ?? this.prisma;
+    const totalEarnings = await client.earning.aggregate({
+      where: { clip: { video: { userId } }, deletedAt: null },
+      _sum: { amountInBaseCurrency: true },
+    });
+    return totalEarnings._sum.amountInBaseCurrency ?? 0;
+  }
+
+  /**
+   * Currency-aware lifetime total with a royalties/subscriptions breakdown,
+   * cached per target currency.
+   */
   async getUserTotalEarnings(
     userId: number,
     targetCurrency: Currency = Currency.USD,
   ) {
-    const cacheKey = this.getCacheKey(userId, targetCurrency);
-
-    try {
-      const cached = await this.redisService.get(cacheKey);
-      if (cached) {
-        this.logger.log(`Cache hit for user ${userId} earnings total in ${targetCurrency}`);
-        return JSON.parse(cached);
-      }
-    } catch (err) {
-      this.logger.error(`Redis error reading cache: ${err.message}`);
+    const cached = await this.cache.getCurrencyTotal(userId, targetCurrency);
+    if (cached) {
+      this.logger.log(
+        `Cache hit for user ${userId} earnings total in ${targetCurrency}`,
+      );
+      return cached;
     }
 
-    this.logger.log(`Cache miss for user ${userId} earnings total in ${targetCurrency}`);
+    this.logger.log(
+      `Cache miss for user ${userId} earnings total in ${targetCurrency}`,
+    );
     const earnings = await this.prisma.$transaction((tx) =>
       tx.earning.findMany({
         where: this.userEarningsWhere(userId),
@@ -115,11 +177,7 @@ export class EarningsAggregationService {
       currency: targetCurrency,
     };
 
-    try {
-      await this.redisService.setex(cacheKey, this.config.earningsCacheTtlSeconds ?? 3600, JSON.stringify(result));
-    } catch (err) {
-      this.logger.error(`Redis error writing cache: ${err.message}`);
-    }
+    await this.cache.setCurrencyTotal(userId, targetCurrency, result);
 
     return result;
   }
@@ -193,28 +251,15 @@ export class EarningsAggregationService {
     const aggregated = this.aggregateEarnings(earnings, targetCurrency);
     const totalEarned = aggregated.total;
 
-    const payouts = await this.prisma.payout.findMany({
-      where: { userId },
-      select: { amount: true, currency: true, status: true, createdAt: true },
-    });
+    const { paidOut, pending: pendingPayout, payouts } =
+      await this.payoutSummary.getPayoutSnapshot(userId, targetCurrency);
 
-    const paidOut = payouts
-      .filter((p) => p.status === 'completed')
-      .reduce((sum, p) => sum + this.currencyConversion.convert(
-        p.amount,
-        (p.currency as Currency) || Currency.USD,
-        targetCurrency,
-      ), 0);
-
-    const pendingPayout = payouts
-      .filter((p) => p.status === 'pending' || p.status === 'processing')
-      .reduce((sum, p) => sum + this.currencyConversion.convert(
-        p.amount,
-        (p.currency as Currency) || Currency.USD,
-        targetCurrency,
-      ), 0);
-
-    const historyItems: any[] = [
+    const historyItems: Array<{
+      date: string;
+      amount: number;
+      currency: Currency;
+      type: string;
+    }> = [
       ...earnings.map((e) => ({
         date: e.date.toISOString(),
         amount: this.currencyConversion.convert(
@@ -223,15 +268,11 @@ export class EarningsAggregationService {
           targetCurrency,
         ),
         currency: targetCurrency,
-        type: e.source as 'royalty' | 'subscription',
+        type: e.source ?? 'other',
       })),
       ...payouts.map((p) => ({
-        date: p.createdAt.toISOString(),
-        amount: this.currencyConversion.convert(
-          p.amount,
-          (p.currency as Currency) || Currency.USD,
-          targetCurrency,
-        ),
+        date: p.date,
+        amount: p.amount,
         currency: targetCurrency,
         type: 'payout' as const,
       })),
@@ -252,43 +293,6 @@ export class EarningsAggregationService {
       breakdown: aggregated.breakdown,
       history: paginatedHistory,
     };
-  }
-
-  async getLeaderboard(limit = 10) {
-    const enabled = this.config.leaderboardEnabled;
-    if (!enabled) {
-      return [];
-    }
-
-    const earnings = await this.prisma.earning.findMany({
-      where: { deletedAt: null },
-      select: {
-        amount: true,
-        currency: true,
-        clip: { select: { video: { select: { userId: true } } } },
-      },
-    });
-
-    const totals = new Map<number, number>();
-    for (const e of earnings) {
-      const uid = e.clip.video.userId;
-      const convertedAmount = this.currencyConversion.convert(
-        e.amount,
-        (e.currency as Currency) || Currency.USD,
-        Currency.USD,
-      );
-      totals.set(uid, (totals.get(uid) ?? 0) + convertedAmount);
-    }
-
-    const sorted = Array.from(totals.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit);
-
-    return sorted.map(([, total], index) => ({
-      rank: index + 1,
-      label: `Creator #${index + 1}`,
-      totalEarned: total,
-    }));
   }
 
   async getEarningsByPlatform(
@@ -400,67 +404,5 @@ export class EarningsAggregationService {
       };
     }
     return { ...summary, generated: true };
-  }
-
-  async softDelete(earningId: number, userId: number) {    const earning = await this.prisma.earning.findUnique({
-      where: { id: earningId },
-      include: {
-        clip: { include: { video: { select: { userId: true } } } },
-      },
-    });
-
-    if (!earning || earning.clip.video.userId !== userId || earning.deletedAt !== null) {
-      throw new NotFoundException(`Earning ${earningId} not found`);
-    }
-
-    await this.prisma.earning.update({
-      where: { id: earningId },
-      data: { deletedAt: new Date() },
-    });
-
-    await this.invalidateUserEarningsCache(userId);
-    this.logger.log(
-      `Soft-deleted earning ${earningId} for user ${userId} and invalidated cache`,
-    );
-
-    return { message: 'Earning deleted successfully' };
-  }
-
-  /**
-   * Admin recovery: clear deletedAt so the earning re-enters normal queries
-   * and aggregation jobs.
-   */
-  async restore(earningId: number) {
-    const earning = await this.prisma.earning.findUnique({
-      where: { id: earningId },
-      include: {
-        clip: { include: { video: { select: { userId: true } } } },
-      },
-    });
-
-    if (!earning) {
-      throw new NotFoundException(`Earning ${earningId} not found`);
-    }
-
-    if (earning.deletedAt === null) {
-      throw new NotFoundException(
-        `Earning ${earningId} is not soft-deleted`,
-      );
-    }
-
-    const restored = await this.prisma.earning.update({
-      where: { id: earningId },
-      data: { deletedAt: null },
-    });
-
-    const ownerId = earning.clip.video.userId;
-    await this.invalidateUserEarningsCache(ownerId);
-    this.logger.log(`Restored earning ${earningId} for user ${ownerId}`);
-
-    return {
-      message: 'Earning restored successfully',
-      id: restored.id,
-      deletedAt: restored.deletedAt,
-    };
   }
 }

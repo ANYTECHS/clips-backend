@@ -8,7 +8,7 @@ import { PayoutReceiptService } from './payout-receipt.service';
 import { FeeService } from './fee.service';
 import { PAYOUT_RETRY_QUEUE } from './payout-retry.queue';
 import { PayoutApprovalService } from './payout-approval.service';
-import { EarningsService } from '../earnings/earnings.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { ConfigService } from '../config/config.service';
 import { CurrencyService } from '../common/services/currency.service';
 import { PayoutLimitsService } from './payout-limits.service';
@@ -90,7 +90,7 @@ describe('PayoutsService split & request (Issues #980 / #981)', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StellarService, useValue: {} },
         { provide: PayoutReceiptService, useValue: {} },
-        { provide: EarningsService, useValue: mockEarningsService },
+        { provide: EarningsAggregationService, useValue: mockEarningsService },
         { provide: FeeService, useValue: mockFeeService },
         {
           provide: PayoutApprovalService,

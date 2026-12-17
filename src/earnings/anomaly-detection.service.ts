@@ -60,7 +60,9 @@ export class AnomalyDetectionService {
         }
       } catch (error) {
         this.logger.error(
-          Anomaly check failed for earning : ,
+          `Anomaly check failed for earning ${earning.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
         );
       }
     }
@@ -115,8 +117,8 @@ export class AnomalyDetectionService {
     baseline: BaselineResult,
   ): Promise<void> {
     const reason =
-      Earning amount  exceeds baseline (avg: ,  +
-      stdDev: , samples: );
+      `Earning amount ${amount} exceeds baseline (avg: ${baseline.avgAmount.toFixed(2)}, ` +
+      `stdDev: ${baseline.stdDev.toFixed(2)}, samples: ${baseline.sampleCount})`;
 
     await this.prisma.earning.update({
       where: { id: earningId },
@@ -135,8 +137,18 @@ export class AnomalyDetectionService {
     });
 
     this.logger.warn(
-      Anomaly detected: earning , user , severity , amount ,
+      `Anomaly detected: earning ${earningId}, user ${userId}, severity ${severity}, amount ${amount}`,
     );
+  }
+
+  /** Admin endpoint helper: unresolved alerts, newest first. */
+  async getUnresolvedAlerts(userId?: number): Promise<any[]> {
+    return this.getAnomalyAlerts(userId, true);
+  }
+
+  /** Admin endpoint helper: resolve an alert as a false positive. */
+  async resolveAlert(alertId: number): Promise<void> {
+    await this.markFalsePositive(alertId);
   }
 
   async markFalsePositive(alertId: number, reviewedBy?: number): Promise<void> {
@@ -145,7 +157,7 @@ export class AnomalyDetectionService {
     });
 
     if (!alert) {
-      throw new Error(Anomaly alert  not found);
+      throw new Error(`Anomaly alert ${alertId} not found`);
     }
 
     await this.prisma.anomalyAlert.update({
@@ -162,7 +174,7 @@ export class AnomalyDetectionService {
     });
 
     this.logger.log(
-      Anomaly alert  marked as false positive for earning ,
+      `Anomaly alert ${alertId} marked as false positive for earning ${alert.earningId}`,
     );
   }
 

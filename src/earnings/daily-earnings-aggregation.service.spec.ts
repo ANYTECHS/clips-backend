@@ -225,7 +225,15 @@ describe('DailyEarningsAggregationService (Issue #767)', () => {
           availableBalance: 150,
         }),
       );
-      expect(redis.del).toHaveBeenCalledWith('earnings:total:7');
+      expect(redis.del).toHaveBeenCalledWith(
+        'earnings:total:7',
+        'earnings:user:7:total',
+        'earnings:user:7:total:USD',
+        'earnings:user:7:total:EUR',
+        'earnings:user:7:total:GBP',
+        'earnings:user:7:total:XLM',
+        'earnings:user:7:total:USDC',
+      );
     });
 
     it('keeps going when one user summary fails', async () => {

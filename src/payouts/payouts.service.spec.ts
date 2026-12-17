@@ -8,11 +8,12 @@ import { PayoutReceiptService } from './payout-receipt.service';
 import { FeeService } from './fee.service';
 import { PAYOUT_RETRY_QUEUE } from './payout-retry.queue';
 import { PayoutApprovalService } from './payout-approval.service';
-import { EarningsService } from '../earnings/earnings.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { ConfigService } from '../config/config.service';
 import { CurrencyService } from '../common/services/currency.service';
 import { PayoutValidationService } from './payout-validation.service';
 import { PayoutProcessingService } from './payout-processing.service';
+import { PayoutRetryStrategyService } from './payout-retry-strategy.service';
 import { StellarPayoutVerificationService } from './stellar-payout-verification.service';
 import { MailService } from '../auth/mail.service';
 import { PayoutLimitsService } from './payout-limits.service';
@@ -143,11 +144,10 @@ describe('PayoutsService', () => {
           useValue: mockPayoutRetryQueue,
         },
         {
-          provide: EarningsService,
+          provide: EarningsAggregationService,
           useValue: {
-            processCreatorEarnings: jest.fn(),
             // Derive the balance from the same aggregates requestPayout() uses.
-            getUserTotalEarnings: jest.fn(async () => {
+            getUserEarningsSummary: jest.fn(async () => {
               const earned = await mockPrismaService.earning.aggregate();
               const paidOut = await mockPrismaService.payout.aggregate();
               return {
@@ -171,6 +171,7 @@ describe('PayoutsService', () => {
         },
         PayoutValidationService,
         PayoutProcessingService,
+        { provide: PayoutRetryStrategyService, useValue: {} },
         {
           provide: StellarPayoutVerificationService,
           useValue: {

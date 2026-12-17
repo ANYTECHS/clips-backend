@@ -52,10 +52,11 @@ interface AuthRequest extends Request {
 /**
  * EarningsController exposes all earnings-related endpoints.
  *
- * Responsibilities are split across three injected services:
- *  - EarningsService        — CRUD (create earning, cache invalidation)
- *  - EarningsAggregationService — totals, dashboards, leaderboards, period queries
- *  - EarningsExportService  — CSV/tax-report exports
+ * Responsibilities are split across injected services:
+ *  - EarningsService            — earning record writes (soft-delete) and cache invalidation
+ *  - EarningsAggregationService — totals, dashboards, period/platform queries
+ *  - EarningsExportService      — CSV exports
+ * Payout reads are owned by PayoutSummaryService and never appear here.
  */
 @ApiTags('earnings')
 @ApiBearerAuth('access-token')
@@ -101,7 +102,7 @@ export class EarningsController {
   })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   async getEarningsTotal(@Req() req: AuthRequest) {
-    return this.earningsService.getUserTotalEarningsCached(req.user.userId);
+    return this.earningsAggregationService.getUserTotalEarningsCached(req.user.userId);
   }
 
   @Get('dashboard')
@@ -617,6 +618,6 @@ export class EarningsController {
     @Req() req: AuthRequest,
     @Param('earningId', ParseIntPipe) earningId: number,
   ) {
-    return this.earningsAggregationService.softDelete(earningId, req.user.userId);
+    return this.earningsService.softDelete(earningId, req.user.userId);
   }
 }

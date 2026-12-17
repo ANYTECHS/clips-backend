@@ -1,30 +1,22 @@
-import { SetMetadata } from '@nestjs/common';
-
-export const ADMIN_KEY = 'isAdmin';
-export const Admin = () => SetMetadata(ADMIN_KEY, true);
 import { UseGuards, applyDecorators } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { AdminGuard } from '../../common/guards/admin.guard';
 
 /**
+ * Metadata key consumed by auth/guards/admin.guard.ts.
+ */
+export const ADMIN_KEY = 'isAdmin';
+
+/**
  * @Admin() composite decorator.
  *
- * Applies admin-only access control and Swagger documentation.
- * Automatically applies:
+ * Applies admin-only access control and Swagger documentation:
  * - JwtAuthGuard for authentication
- * - AdminGuard for admin authorization check
- * - @ApiBearerAuth() for Swagger documentation
- * - @ApiForbiddenResponse() indicating admin-only access
+ * - AdminGuard for the admin authorization check
+ * - @ApiBearerAuth() / @ApiForbiddenResponse() for Swagger docs
  *
- * Usage on controller classes or individual methods:
- * ```typescript
- * @Controller('admin')
- * @Admin()
- * export class AdminController { ... }
- * ```
- *
- * Requires `x-admin-secret` header matching ADMIN_SECRET environment variable.
+ * Requires the `x-admin-secret` header to match the ADMIN_SECRET env var.
  */
 export const Admin = () =>
   applyDecorators(
@@ -35,21 +27,3 @@ export const Admin = () =>
         'Forbidden — admin access required. Verify x-admin-secret header matches ADMIN_SECRET.',
     }),
   );
-import { SetMetadata } from '@nestjs/common';
-
-/**
- * Admin decorator - marks endpoints as requiring admin role.
- *
- * Used in conjunction with @Auth() decorator to require admin privileges.
- *
- * @example
- * ```typescript
- * @Auth()
- * @Admin()
- * @Get('admin/users')
- * getAllUsers() {
- *   // Only accessible with valid JWT and admin role
- * }
- * ```
- */
-export const Admin = () => SetMetadata('admin', true);

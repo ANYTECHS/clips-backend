@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { EarningsAggregationService } from './earnings-aggregation.service';
 import { CurrencyConversionService } from './currency-conversion.service';
+import { EarningsCacheService } from './earnings-cache.service';
+import { PayoutSummaryService } from './payout-summary.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { RedisService } from '../redis/redis.service';
-import { ConfigService } from '../config/config.service';
 import { Currency } from './earnings.types';
 
 describe('EarningsAggregationService - getEarningsByPlatform', () => {
@@ -16,26 +16,23 @@ describe('EarningsAggregationService - getEarningsByPlatform', () => {
         EarningsAggregationService,
         CurrencyConversionService,
         {
+          provide: EarningsCacheService,
+          useValue: {
+            getCurrencyTotal: jest.fn().mockResolvedValue(null),
+            setCurrencyTotal: jest.fn(),
+            getTotal: jest.fn().mockResolvedValue(null),
+            setTotal: jest.fn(),
+            getSummary: jest.fn().mockResolvedValue(null),
+            setSummary: jest.fn(),
+          },
+        },
+        { provide: PayoutSummaryService, useValue: {} },
+        {
           provide: PrismaService,
           useValue: {
             earning: {
               findMany: jest.fn(),
             },
-          },
-        },
-        {
-          provide: RedisService,
-          useValue: {
-            get: jest.fn().mockResolvedValue(null),
-            setex: jest.fn(),
-            del: jest.fn(),
-          },
-        },
-        {
-          provide: ConfigService,
-          useValue: {
-            earningsCacheTtlSeconds: 3600,
-            leaderboardEnabled: false,
           },
         },
       ],

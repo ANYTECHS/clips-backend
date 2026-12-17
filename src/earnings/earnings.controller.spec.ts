@@ -12,20 +12,20 @@ describe('EarningsController', () => {
   let controller: EarningsController;
 
   const mockEarningsService = {
-    getUserTotalEarnings: jest.fn(),
-    getEarningsByPeriod: jest.fn(),
-    refreshEarningsCache: jest.fn(),
-    getAvailableBalance: jest.fn(),
     createEarning: jest.fn(),
+    softDelete: jest.fn(),
+    restore: jest.fn(),
+    invalidateUserEarningsCache: jest.fn(),
   };
 
   const mockEarningsAggregationService = {
+    getUserTotalEarningsCached: jest.fn(),
     getEarningsDashboard: jest.fn(),
     getUserTotalEarnings: jest.fn(),
+    getUserEarningsSummary: jest.fn(),
     getEarningsByPeriod: jest.fn(),
     getEarningsByPlatform: jest.fn(),
-    getLeaderboard: jest.fn(),
-    softDelete: jest.fn(),
+    getMonthlySummary: jest.fn(),
   };
 
   const mockEarningsExportService = {
@@ -92,6 +92,19 @@ describe('EarningsController', () => {
         }),
       );
       expect(result).toEqual(payload);
+    });
+  });
+
+  // ─── Cached total (GET /earnings) ────────────────────────────────────────
+
+  describe('getEarningsTotal', () => {
+    it('delegates to EarningsAggregationService', async () => {
+      const total = { total: 2500.5, currency: 'USD' };
+      mockEarningsAggregationService.getUserTotalEarningsCached.mockResolvedValue(total);
+
+      const result = await controller.getEarningsTotal(mockRequest(7));
+      expect(mockEarningsAggregationService.getUserTotalEarningsCached).toHaveBeenCalledWith(7);
+      expect(result).toEqual(total);
     });
   });
 
@@ -247,11 +260,11 @@ describe('EarningsController', () => {
   // ─── Soft delete ─────────────────────────────────────────────────────────
 
   describe('deleteEarning', () => {
-    it('delegates soft-delete to EarningsAggregationService', async () => {
-      mockEarningsAggregationService.softDelete.mockResolvedValue({ message: 'Earning deleted successfully' });
+    it('delegates soft-delete to EarningsService', async () => {
+      mockEarningsService.softDelete.mockResolvedValue({ message: 'Earning deleted successfully' });
 
       const result = await controller.deleteEarning(mockRequest(1), 42);
-      expect(mockEarningsAggregationService.softDelete).toHaveBeenCalledWith(42, 1);
+      expect(mockEarningsService.softDelete).toHaveBeenCalledWith(42, 1);
       expect(result).toEqual({ message: 'Earning deleted successfully' });
     });
   });

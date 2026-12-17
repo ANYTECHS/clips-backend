@@ -63,12 +63,34 @@ describe('EarningsCacheService', () => {
     expect(await service.getTotal(9)).toEqual(value);
   });
 
-  it('invalidates both cache keys', async () => {
+  it('invalidates summary, total, and currency-aware cache keys', async () => {
     await service.invalidate(4);
     expect(redis.del).toHaveBeenCalledWith(
       'earnings:total:4',
       'earnings:user:4:total',
+      'earnings:user:4:total:USD',
+      'earnings:user:4:total:EUR',
+      'earnings:user:4:total:GBP',
+      'earnings:user:4:total:XLM',
+      'earnings:user:4:total:USDC',
     );
+  });
+
+  it('writes and reads currency-aware aggregated totals', async () => {
+    const value = {
+      total: 100,
+      currency: 'USD',
+      breakdown: { royalties: 60, subscriptions: 40 },
+    };
+    await service.setCurrencyTotal(11, 'USD', value as any);
+    expect(redis.setex).toHaveBeenCalledWith(
+      'earnings:user:11:total:USD',
+      1800,
+      JSON.stringify(value),
+    );
+
+    redis.get.mockResolvedValue(JSON.stringify(value));
+    expect(await service.getCurrencyTotal(11, 'USD')).toEqual(value);
   });
 
   it('handles Redis failures gracefully', async () => {

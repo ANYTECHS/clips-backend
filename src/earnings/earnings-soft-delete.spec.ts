@@ -1,46 +1,45 @@
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { EarningsAggregationService } from './earnings-aggregation.service';
+import { EarningsService } from './earnings.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { CurrencyConversionService } from './currency-conversion.service';
-import { RedisService } from '../redis/redis.service';
-import { ConfigService } from '../config/config.service';
+import { EarningsCacheService } from './earnings-cache.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CurrencyService } from '../common/services/currency.service';
 
-describe('EarningsAggregationService soft delete', () => {
-  let service: EarningsAggregationService;
+describe('EarningsService soft delete and restore', () => {
+  let service: EarningsService;
   let prisma: any;
-  let redis: { del: jest.Mock };
+  let cache: { invalidate: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
       earning: {
         findUnique: jest.fn(),
         update: jest.fn(),
-        findMany: jest.fn(),
-        aggregate: jest.fn(),
+        create: jest.fn(),
       },
+      clip: { findUnique: jest.fn() },
     };
-    redis = { del: jest.fn().mockResolvedValue(1) };
+    cache = { invalidate: jest.fn().mockResolvedValue(undefined) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
-        EarningsAggregationService,
+        EarningsService,
         { provide: PrismaService, useValue: prisma },
+        { provide: EarningsCacheService, useValue: cache },
+        { provide: EventEmitter2, useValue: { emit: jest.fn() } },
         {
-          provide: CurrencyConversionService,
+          provide: CurrencyService,
           useValue: {
-            convert: jest.fn((amount: number) => amount),
+            getBaseCurrency: () => 'USD',
+            validateCurrency: jest.fn(),
+            convertToBaseCurrency: jest.fn(),
           },
-        },
-        { provide: RedisService, useValue: redis },
-        {
-          provide: ConfigService,
-          useValue: { earningsCacheTtlSeconds: 3600, leaderboardEnabled: true },
         },
       ],
     }).compile();
 
-    service = module.get(EarningsAggregationService);
+    service = module.get(EarningsService);
   });
 
   it('soft-deletes by setting deletedAt', async () => {
@@ -61,7 +60,7 @@ describe('EarningsAggregationService soft delete', () => {
       where: { id: 1 },
       data: { deletedAt: expect.any(Date) },
     });
-    expect(redis.del).toHaveBeenCalled();
+    expect(cache.invalidate).toHaveBeenCalledWith(42);
   });
 
   it('returns 404 for missing, foreign, or already-deleted earnings', async () => {
@@ -108,6 +107,7 @@ describe('EarningsAggregationService soft delete', () => {
       where: { id: 5 },
       data: { deletedAt: null },
     });
+    expect(cache.invalidate).toHaveBeenCalledWith(7);
   });
 
   it('restore returns 404 when earning is not soft-deleted', async () => {

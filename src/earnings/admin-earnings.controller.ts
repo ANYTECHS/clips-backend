@@ -20,7 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { Auth } from '../auth/decorators/auth.decorator';
 import { Admin } from '../auth/decorators/admin.decorator';
-import { EarningsAggregationService } from './earnings-aggregation.service';
+import { EarningsService } from './earnings.service';
 import { AnomalyDetectionService } from './anomaly-detection.service';
 
 @ApiTags('Admin')
@@ -33,7 +33,7 @@ import { AnomalyDetectionService } from './anomaly-detection.service';
 @Admin()
 export class AdminEarningsController {
   constructor(
-    private readonly earningsAggregationService: EarningsAggregationService,
+    private readonly earningsService: EarningsService,
     private readonly anomalyDetectionService: AnomalyDetectionService,
   ) {}
 
@@ -74,7 +74,7 @@ export class AdminEarningsController {
     description: 'Earning not found or is not soft-deleted',
   })
   async restoreEarning(@Param('earningId', ParseIntPipe) earningId: number) {
-    return this.earningsAggregationService.restore(earningId);
+    return this.earningsService.restore(earningId);
   }
 
   @Get('anomalies')

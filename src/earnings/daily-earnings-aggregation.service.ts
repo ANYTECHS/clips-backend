@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { DAILY_EARNINGS_PAGE_SIZE } from './daily-earnings.queue';
+import { Currency } from './earnings.types';
 
 /** Result of aggregating a single UTC day. */
 export interface DailyAggregationResult {
@@ -34,7 +35,9 @@ interface Bucket {
   clipIds: Set<number>;
 }
 
-export { startOfUtcDay, previousUtcDay } from '@clipcash/shared';
+import { startOfUtcDay, previousUtcDay } from '@clipcash/shared';
+
+export { startOfUtcDay, previousUtcDay };
 
 
 /**
@@ -358,13 +361,20 @@ export class DailyEarningsAggregationService {
   }
 
   /**
-   * Drop the Redis key `EarningsService.getUserTotalEarnings` reads, so the
-   * dashboard does not keep serving pre-aggregation totals for up to the full
-   * cache TTL.
+   * Drop every earnings cache key for the user — the summary, the lightweight
+   * total, and each currency-aware aggregated total — so the dashboard does
+   * not keep serving pre-aggregation numbers for up to the full cache TTL.
    */
   private async invalidateSummaryCache(userId: number): Promise<void> {
+    const keys = [
+      `earnings:total:${userId}`,
+      `earnings:user:${userId}:total`,
+      ...Object.values(Currency).map(
+        (currency) => `earnings:user:${userId}:total:${currency}`,
+      ),
+    ];
     try {
-      await this.redis.del(`earnings:total:${userId}`);
+      await this.redis.del(...keys);
     } catch (error) {
       this.logger.warn(
         `Could not invalidate cached earnings summary for user ${userId}: ` +
