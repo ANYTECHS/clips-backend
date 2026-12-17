@@ -7,7 +7,6 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { StellarService } from '../stellar/stellar.service';
 import { PayoutReceiptService } from './payout-receipt.service';
 import { EarningsService } from '../earnings/earnings.service';
 import { FeeService } from './fee.service';
@@ -45,7 +44,6 @@ export class PayoutsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly earningsService: EarningsService,
-    private readonly stellarService: StellarService,
     private readonly payoutReceiptService: PayoutReceiptService,
     private readonly feeService: FeeService,
     private readonly payoutApprovalService: PayoutApprovalService,
@@ -55,32 +53,6 @@ export class PayoutsService {
     private readonly stellarPayoutVerification: StellarPayoutVerificationService,
     private readonly mailService: MailService,
   ) {}
-
-  private async assertMinimumPayout(
-    amount: number,
-    currency?: string,
-  ): Promise<void> {
-    await this.payoutValidationService.assertMinimumPayout(amount, currency);
-  }
-
-  private async toUsdEquivalent(
-    amount: number,
-    currency: string,
-  ): Promise<number> {
-    return this.payoutValidationService['toUsdEquivalent'](amount, currency);
-  }
-
-  private assertPayoutLimits(amount: number, currency: string): void {
-    this.payoutValidationService.assertPayoutLimits(amount, currency);
-  }
-
-  private getPlatformWalletAddress(): string {
-    return (
-      process.env.STELLAR_WALLET_ADDRESS ||
-      process.env.PLATFORM_WALLET_ADDRESS ||
-      ''
-    );
-  }
 
   async initiateStellarPayout(
     userId: number,
