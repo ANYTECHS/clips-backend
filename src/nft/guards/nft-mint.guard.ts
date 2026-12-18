@@ -102,9 +102,9 @@ export class NftMintGuard implements CanActivate {
       throw new ConflictException('Clip has already been minted on-chain');
     }
 
-    // Business rule (Issue #764): posted clips cannot be minted. The predicate
-    // is shared with ClipsService.preventPostedMint so the guard and the
-    // service-level check can never disagree about what "posted" means.
+    // Business rule (Issue #764 / #1440): posted clips cannot be minted.
+    // The predicate is shared with ClipsService.preventPostedMint so the guard
+    // and service-level checks can never disagree about what "posted" means.
     if (isClipPosted(clip)) {
       throw new BadRequestException(POSTED_CLIP_MINT_ERROR);
     }

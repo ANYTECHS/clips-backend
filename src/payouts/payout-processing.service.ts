@@ -62,6 +62,10 @@ export class PayoutProcessingService {
     amount: number;
     transactionId: string;
     stellarXdr: string;
+    destination: string;
+    memo: string;
+    networkPassphrase: string;
+    expiresAt: string;
   }> {
     const payout = await this.prisma.payout.findFirst({
       where: userPayoutWhere(userId, { id: payoutId }),
@@ -84,14 +88,21 @@ export class PayoutProcessingService {
     // Build an *unsigned* payment transaction for the platform (or ops) to sign later.
     const server = new StellarSdk.Horizon.Server(this.stellarService.horizonUrl);
     const sourceAccount = await server.loadAccount(platformAddress);
+    // The memo ties the on-chain payment back to this payout record; the
+    // signing window is configurable (default 5 minutes) so a human signer has
+    // time to review the unsigned XDR.
+    const memo = `payout-${payout.id}`;
+    const timeoutSeconds = this.getPrepareTimeoutSeconds();
     const transaction = this.buildPaymentTransaction(
       sourceAccount,
       payoutWalletAddress,
       amount,
+      { memo, timeoutSeconds },
     );
 
     const transactionId = transaction.hash().toString('hex');
     const stellarXdr = transaction.toXDR();
+    const expiresAt = new Date(Date.now() + timeoutSeconds * 1000).toISOString();
 
     const prepared = await this.prisma.payout.updateMany({
       where: userPayoutWhere(userId, {
@@ -120,7 +131,17 @@ export class PayoutProcessingService {
       amount: payout.amount,
       transactionId,
       stellarXdr,
+      destination: payoutWalletAddress,
+      memo,
+      networkPassphrase: this.stellarService.networkPassphrase,
+      expiresAt,
     };
+  }
+
+  /** Signing window for prepared payouts (STELLAR_PAYOUT_TX_TIMEOUT_SECONDS, default 300s). */
+  private getPrepareTimeoutSeconds(): number {
+    const raw = Number(process.env.STELLAR_PAYOUT_TX_TIMEOUT_SECONDS);
+    return Number.isInteger(raw) && raw >= 30 && raw <= 3600 ? raw : 300;
   }
 
   async processPayout(payoutId: number): Promise<{
@@ -833,20 +854,22 @@ export class PayoutProcessingService {
     sourceAccount: ConstructorParameters<typeof StellarSdk.TransactionBuilder>[0],
     destination: string,
     amount: number,
+    options: { memo?: string; timeoutSeconds?: number } = {},
   ): StellarSdk.Transaction {
-    return new StellarSdk.TransactionBuilder(sourceAccount, {
+    const builder = new StellarSdk.TransactionBuilder(sourceAccount, {
       fee: StellarSdk.BASE_FEE,
       networkPassphrase: this.stellarService.networkPassphrase,
-    })
-      .addOperation(
-        StellarSdk.Operation.payment({
-          destination,
-          asset: StellarSdk.Asset.native(),
-          amount: amount.toString(),
-        }),
-      )
-      .setTimeout(60)
-      .build();
+    }).addOperation(
+      StellarSdk.Operation.payment({
+        destination,
+        asset: StellarSdk.Asset.native(),
+        amount: amount.toString(),
+      }),
+    );
+    if (options.memo) {
+      builder.addMemo(StellarSdk.Memo.text(options.memo));
+    }
+    return builder.setTimeout(options.timeoutSeconds ?? 60).build();
   }
 
   private async verifyTransaction(

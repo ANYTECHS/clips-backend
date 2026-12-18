@@ -50,6 +50,25 @@ export class ClipResponseDto {
   })
   mintAddress?: string | null;
 
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    example: 'a'.repeat(64),
+    description:
+      'Soroban transaction hash of the confirmed mint. A hash is linked to at most one clip.',
+  })
+  mintTxHash?: string | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    example: 'CCLIPCONTRACT123456789',
+    description: 'Soroban NFT contract the token was minted on',
+  })
+  mintContractId?: string | null;
+
   @ApiPropertyOptional({
     example: '2026-07-27T12:05:00.000Z',
     description: 'Timestamp when the NFT mint was confirmed on-chain',

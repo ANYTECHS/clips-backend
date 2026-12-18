@@ -168,7 +168,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Initiate Google OAuth flow',
     description:
-      'Starts the Google authorization redirect. No Google client credentials are supplied by the caller.',
+      'Starts the Google authorization redirect. Configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_CALLBACK_URL on the server.',
   })
   @ApiResponse({ status: 302, description: 'Redirects to Google OAuth' })
   @ApiResponse({ status: 401, description: 'OAuth authorization failed' })
@@ -181,7 +181,8 @@ export class AuthController {
   @ApiOperation({
     summary: 'Google OAuth callback',
     description:
-      'Completes Google OAuth and establishes an authenticated session using HttpOnly cookies.',
+      'Completes Google OAuth and establishes an authenticated session using HttpOnly cookies. ' +
+      'Requires GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET/GOOGLE_CALLBACK_URL to be configured.',
   })
   @ApiQuery({
     name: 'code',

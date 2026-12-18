@@ -95,6 +95,10 @@ model Clip {
   postedAt      DateTime?
   metadataUri   String?
   mintAddress   String?    @unique
+  /// Soroban transaction hash of the confirmed mint (unique: one tx mints one clip).
+  mintTxHash    String?    @unique
+  /// Soroban NFT contract the token was minted on.
+  mintContractId String?
   mintedAt      DateTime?
   mintWalletAddress String?
   nftStatus     String     @default("none")
@@ -562,6 +566,7 @@ model UserEarningsSummary {
 model NftTransfer {
   id            Int      @id @default(autoincrement())
   tokenId       Int
+  eventIndex    Int      @default(0)
   fromAddress   String
   toAddress     String
   txHash        String
@@ -570,6 +575,8 @@ model NftTransfer {
   contractId    String?
   createdAt     DateTime @default(now())
 
+  @@unique([txHash, eventIndex])
+  @@index([tokenId])
   @@unique([txHash, tokenId])
   @@index([transferredAt])
   @@index([tokenId, transferredAt])

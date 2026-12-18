@@ -609,12 +609,12 @@ describe('NftMintService.confirmMint', () => {
     await service.confirmMint(5, 'NEW_TOKEN', VALID_WALLET);
 
     expect(prismaMock.clip.update).toHaveBeenCalledWith({
-      where: { id: 5 },
-      data: {
+      where: { id: 5, mintAddress: null, nftStatus: { not: 'minted' } },
+      data: expect.objectContaining({
         mintAddress: 'NEW_TOKEN',
         mintedAt: expect.any(Date),
         nftStatus: 'minted',
-      },
+      }),
     });
     expect(prismaMock.nftWalletMintCooldown.upsert).toHaveBeenCalledWith({
       where: { walletAddress: VALID_WALLET },
@@ -639,6 +639,96 @@ describe('NftMintService.confirmMint', () => {
       mintedAt: expect.any(Date),
       nftStatus: 'minted',
     });
+  });
+
+  it('persists the transaction hash and contract id when provided (#1431)', async () => {
+    process.env.SOROBAN_NFT_CONTRACT_ID = 'CCONTRACT';
+    prismaMock.clip.findUnique.mockResolvedValue({
+      id: 5,
+      mintAddress: null,
+      mintWalletAddress: VALID_WALLET,
+    });
+    prismaMock.clip.update.mockResolvedValue({});
+    const txHash = 'a'.repeat(64);
+
+    const result = await service.confirmMint(5, 'NEW_TOKEN', VALID_WALLET, txHash);
+
+    expect(prismaMock.clip.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          mintTxHash: txHash,
+          mintContractId: 'CCONTRACT',
+        }),
+      }),
+    );
+    expect(result).toMatchObject({ mintTxHash: txHash, mintContractId: 'CCONTRACT' });
+    delete process.env.SOROBAN_NFT_CONTRACT_ID;
+  });
+
+  it('is idempotent: re-confirming the same token returns the stored record without writing', async () => {
+    const mintedAt = new Date('2026-07-01T00:00:00.000Z');
+    prismaMock.clip.findUnique.mockResolvedValue({
+      id: 5,
+      mintAddress: 'SAME_TOKEN',
+      nftStatus: 'minted',
+      mintedAt,
+      mintTxHash: 'b'.repeat(64),
+      mintContractId: 'CCONTRACT',
+    });
+
+    const result = await service.confirmMint(5, 'SAME_TOKEN', VALID_WALLET);
+
+    expect(result).toEqual({
+      clipId: 5,
+      mintAddress: 'SAME_TOKEN',
+      mintedAt,
+      nftStatus: 'minted',
+      mintTxHash: 'b'.repeat(64),
+      mintContractId: 'CCONTRACT',
+    });
+    expect(prismaMock.clip.update).not.toHaveBeenCalled();
+    expect(prismaMock.nftWalletMintCooldown.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects re-confirmation with a different transaction hash', async () => {
+    prismaMock.clip.findUnique.mockResolvedValue({
+      id: 5,
+      mintAddress: 'SAME_TOKEN',
+      nftStatus: 'minted',
+      mintTxHash: 'b'.repeat(64),
+    });
+
+    await expect(
+      service.confirmMint(5, 'SAME_TOKEN', VALID_WALLET, 'c'.repeat(64)),
+    ).rejects.toThrow(BadRequestException);
+    expect(prismaMock.clip.update).not.toHaveBeenCalled();
+  });
+
+  it('maps a lost race (P2025) to ConflictException and does not record a cooldown', async () => {
+    prismaMock.clip.findUnique.mockResolvedValue({
+      id: 5,
+      mintAddress: null,
+      mintWalletAddress: VALID_WALLET,
+    });
+    prismaMock.clip.update.mockRejectedValue(Object.assign(new Error('gone'), { code: 'P2025' }));
+
+    await expect(
+      service.confirmMint(5, 'TOKEN123', VALID_WALLET),
+    ).rejects.toThrow(ConflictException);
+    expect(prismaMock.nftWalletMintCooldown.upsert).not.toHaveBeenCalled();
+  });
+
+  it('maps a duplicate token / tx hash (P2002) to ConflictException', async () => {
+    prismaMock.clip.findUnique.mockResolvedValue({
+      id: 5,
+      mintAddress: null,
+      mintWalletAddress: VALID_WALLET,
+    });
+    prismaMock.clip.update.mockRejectedValue(Object.assign(new Error('dup'), { code: 'P2002' }));
+
+    await expect(
+      service.confirmMint(5, 'TOKEN123', VALID_WALLET, 'd'.repeat(64)),
+    ).rejects.toThrow(/already linked to another clip/);
   });
 
   it('rejects confirmation when the on-chain owner differs from the prepared wallet', async () => {

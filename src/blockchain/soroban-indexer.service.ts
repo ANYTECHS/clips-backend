@@ -35,6 +35,7 @@ interface ParsedContractEvent {
   ledger: number;
   payload: Record<string, unknown>;
   claimedAt: Date;
+  transferredAt: Date | null;
 }
 
 /**
@@ -72,6 +73,7 @@ export class SorobanIndexerService
       );
       return;
     }
+
     this.running = true;
     this.logger.log(
       `Soroban indexer enabled for contract ${contractId} on ${this.stellarService.network}`,
@@ -202,6 +204,10 @@ export class SorobanIndexerService
       if (!INDEXED_EVENT_TYPES.has(parsed.eventType as any)) {
         skipped++;
         continue;
+      }
+
+      if (parsed.eventType === 'Transfer') {
+        await this.storeNftTransfer(parsed, contractId);
       }
 
       const stored = await this.storeEvent(parsed);
@@ -341,6 +347,46 @@ export class SorobanIndexerService
     }
   }
 
+  private async storeNftTransfer(
+    event: ParsedContractEvent,
+    contractId: string,
+  ): Promise<void> {
+    if (
+      event.tokenId == null ||
+      !event.fromAddress ||
+      !event.toAddress ||
+      !event.transferredAt
+    ) {
+      this.logger.warn(
+        `Skipping incomplete Transfer history record (tx=${event.txHash}, eventIndex=${event.eventIndex})`,
+      );
+      return;
+    }
+
+    await this.prisma.nftTransfer.upsert({
+      where: {
+        txHash_eventIndex: {
+          txHash: event.txHash,
+          eventIndex: event.eventIndex,
+        },
+      },
+      create: {
+        tokenId: event.tokenId,
+        eventIndex: event.eventIndex,
+        fromAddress: event.fromAddress,
+        toAddress: event.toAddress,
+        txHash: event.txHash,
+        transferredAt: event.transferredAt,
+        salePrice:
+          event.amount != null && /^\d+$/.test(event.amount)
+            ? BigInt(event.amount)
+            : null,
+        contractId,
+      },
+      update: {},
+    });
+  }
+
   private parseEvent(
     raw: Record<string, unknown>,
     fallbackIndex: number,
@@ -378,6 +424,15 @@ export class SorobanIndexerService
       ]);
       const amount = this.extractAmount(valueNative, topicVals);
       const asset = this.extractAsset(valueNative, topicVals);
+      const eventTime = raw.ledgerClosedAt ?? raw.createdAt;
+      const parsedEventTime =
+        typeof eventTime === 'string' || eventTime instanceof Date
+          ? new Date(eventTime)
+          : null;
+      const transferredAt =
+        parsedEventTime && Number.isFinite(parsedEventTime.getTime())
+          ? parsedEventTime
+          : null;
 
       return {
         eventType,
@@ -390,7 +445,8 @@ export class SorobanIndexerService
         eventIndex: Number.isFinite(eventIndex) ? eventIndex : fallbackIndex,
         ledger: Number.isFinite(ledger) ? ledger : 0,
         payload,
-        claimedAt: new Date(),
+        claimedAt: transferredAt ?? new Date(),
+        transferredAt,
       };
     } catch (err) {
       this.logger.debug(
@@ -398,6 +454,32 @@ export class SorobanIndexerService
       );
       return null;
     }
+  }
+
+  private extractTransferAddress(
+    topics: unknown[],
+    value: unknown,
+    topicIndex: number,
+    keys: string[],
+  ): string | null {
+    if (value && typeof value === 'object') {
+      const obj = value as Record<string, unknown>;
+      for (const key of keys) {
+        const address = obj[key];
+        if (
+          typeof address === 'string' &&
+          (address.startsWith('G') || address.startsWith('C'))
+        ) {
+          return address;
+        }
+      }
+    }
+
+    const address = topics[topicIndex];
+    return typeof address === 'string' &&
+      (address.startsWith('G') || address.startsWith('C'))
+      ? address
+      : null;
   }
 
   private decodeTopics(topics: unknown): unknown[] {
@@ -480,7 +562,7 @@ export class SorobanIndexerService
   private extractAmount(value: unknown, topics: unknown[]): string | null {
     if (value && typeof value === 'object') {
       const obj = value as Record<string, unknown>;
-      for (const key of ['amount', 'royalty', 'value', 'paid']) {
+      for (const key of ['amount', 'royalty', 'value', 'paid', 'sale_price']) {
         if (obj[key] != null) return String(obj[key]);
       }
     }

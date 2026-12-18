@@ -21,7 +21,11 @@ import {
   ApiForbiddenResponse,
   ApiInternalServerErrorResponse,
   ApiExcludeEndpoint,
+  ApiOkResponse,
 } from '@nestjs/swagger';
+import { HttpCode, HttpStatus } from '@nestjs/common';
+import { JobFailureNotifierService } from './job-failure-notifier.service';
+import { AlertTestResponseDto } from './dto/alert-test-response.dto';
 
 @ApiTags('queues')
 @ApiBearerAuth('access-token')
@@ -35,6 +39,7 @@ export class QueueDashboardController {
   constructor(
     private readonly queueDashboardService: QueueDashboardService,
     private readonly queueCollectorService: QueueCollectorService,
+    private readonly jobFailureNotifier: JobFailureNotifierService,
   ) {}
 
   @Get('*')
@@ -46,6 +51,21 @@ export class QueueDashboardController {
   ) {
     const router = this.queueDashboardService.getRouter();
     return router(req, res, next);
+  }
+
+  @Post('alerts/test')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Send a test failed-job alert',
+    description:
+      'Admin only. Sends a clearly-marked test alert through the configured admin email and Slack webhook so the ' +
+      'configuration can be verified. The alert contains no job data and nothing is enqueued, so it cannot trigger ' +
+      'further alerts. The response reports only a per-channel outcome (`sent` / `skipped` / `failed`); webhook URLs, ' +
+      'recipients and error details are never returned.',
+  })
+  @ApiOkResponse({ type: AlertTestResponseDto })
+  async sendTestAlert(): Promise<AlertTestResponseDto> {
+    return this.jobFailureNotifier.sendTestAlert();
   }
 
   @Post('pause')

@@ -283,13 +283,8 @@ describe('NftTransferHistoryService (Issue #841)', () => {
     nftTransfer: {
       count: jest.fn(),
       findMany: jest.fn(),
-      upsert: jest.fn(),
     },
   };
-  const stellarService = {
-    rpcUrl: 'https://soroban-testnet.stellar.org',
-  };
-
   let service: NftTransferHistoryService;
 
   beforeEach(() => {
@@ -337,7 +332,7 @@ describe('NftTransferHistoryService (Issue #841)', () => {
     expect(prisma.nftTransfer.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { tokenId: 42 },
-        orderBy: { transferredAt: 'desc' },
+        orderBy: [{ transferredAt: 'desc' }, { eventIndex: 'desc' }],
         skip: 0,
         take: 20,
       }),

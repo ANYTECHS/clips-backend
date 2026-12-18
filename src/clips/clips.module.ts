@@ -24,6 +24,7 @@ import { NFT_MINT_QUEUE } from './nft-mint.queue';
 import { NftMintProcessor } from './nft-mint.processor';
 import { NftMintEnqueueService } from './nft-mint-enqueue.service';
 import { QueueOverflowService } from '../common/queue/queue-overflow.service';
+import { BlockchainModule } from '../blockchain/blockchain.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { QueueOverflowService } from '../common/queue/queue-overflow.service';
     CircuitBreakerModule,
     IpfsUploadModule,
     UserPlatformModule,
+    BlockchainModule,
     registerQueue(CLIP_GENERATION_QUEUE),
     registerQueue(CLIP_POSTING_QUEUE),
     registerQueue(NFT_MINT_QUEUE),

@@ -122,6 +122,17 @@ export class PayoutResponseDto {
   })
   stellarXdr?: string | null;
 
+  @ApiPropertyOptional({
+    description: 'Destination wallet details with masked address for display',
+    example: { address: 'GC6X...KJ93XD', chain: 'stellar', type: 'freighter' },
+    nullable: true,
+  })
+  wallet?: {
+    address: string;
+    chain?: string;
+    type?: string;
+  } | null;
+
   @ApiProperty({
     example: '2026-07-27T12:00:00.000Z',
     description: 'Creation timestamp',
@@ -147,6 +158,31 @@ export class StellarPayoutInitiationResponseDto {
     description: 'Unsigned Stellar transaction XDR for client signing',
   })
   stellarXdr: string;
+
+  @ApiProperty({
+    example: 'GDESTINATIONWALLETADDRESS5STELLARPUBLICKEY',
+    description: 'Destination Stellar address (the payout wallet) the payment is sent to',
+  })
+  destination: string;
+
+  @ApiProperty({
+    example: 'payout-1',
+    description: 'Text memo embedded in the transaction to link it to the payout record',
+  })
+  memo: string;
+
+  @ApiProperty({
+    example: 'Test SDF Network ; September 2015',
+    description: 'Network passphrase the transaction was built for; sign against this network',
+  })
+  networkPassphrase: string;
+
+  @ApiProperty({
+    example: '2026-07-27T12:05:00.000Z',
+    description:
+      'ISO timestamp after which the transaction is no longer valid and must be prepared again',
+  })
+  expiresAt: string;
 
   @ApiProperty({
     example: 'pending',
@@ -212,8 +248,8 @@ export class HorizonTxStatusDto {
   confirmedAt?: Date;
 
   @ApiPropertyOptional({
-    example: 'GABCDEF...',
-    description: 'Destination Stellar address (present when found)',
+    example: 'GABC...CDEF',
+    description: 'Masked destination Stellar address (present when found)',
   })
   destination?: string;
 
@@ -320,8 +356,8 @@ export class OnChainTransactionStateDto {
   confirmedAt?: Date;
 
   @ApiPropertyOptional({
-    example: 'GABCDEF...',
-    description: 'Destination Stellar address (only set when found)',
+    example: 'GABC...CDEF',
+    description: 'Masked destination Stellar address (only set when found)',
   })
   destination?: string;
 

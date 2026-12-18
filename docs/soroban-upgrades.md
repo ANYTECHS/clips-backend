@@ -50,6 +50,10 @@ bash scripts/soroban-upgrade-inplace.sh rollback
 
 Rollback restores code, not data. It is safe only if the old code can read everything the new code wrote. The schema 1 to 2 `migrate` only adds the token counters and the schema marker, so reverting that step is safe; any later migration that rewrites or removes entries must ship with a tested reverse migration, or be shown backward compatible, before you use an in-place upgrade. After a rollback, check `version()` and the sample owners, metadata and royalties against `pre-upgrade.state` before reopening writes. If the owner key is lost, no upgrade or rollback is possible.
 
+### Preparing the upgrade transaction from the API
+
+`POST /admin/nfts/contract/upgrade` (header `x-admin-secret`, body `{ adminAddress, wasmHash }`) returns the unsigned XDR for the owner-only `upgrade(new_wasm_hash)`. `wasmHash` is the 64-character hex hash of a WASM that is already uploaded. The contract owner signs and submits the XDR, then calls `migrate()`. The backend never holds the owner key. `scripts/soroban-upgrade-inplace.sh` remains the verified path for state checks and rollback.
+
 ## New-Contract Migration: Required Adapter
 
 Use this path only when an in-place upgrade is not possible. `scripts/soroban-upgrade.sh` is an orchestrator, not a substitute for a contract-specific adapter: it refuses to run without one and does not change `SOROBAN_NFT_CONTRACT_ID`. This repository does not include an adapter for it.

@@ -509,11 +509,17 @@ export class PayoutsController {
     );
   }
 
-  @Post('initiate-stellar')
+  // `prepare` is the canonical path; `initiate-stellar` is kept for existing clients.
+  @Post(['prepare', 'initiate-stellar'])
   @ApiOperation({
     summary: 'Prepare an unsigned Stellar payout transaction',
     description:
-      'Builds an unsigned Stellar XDR for client signing, stores tracking metadata, and leaves the payout in a pending state.',
+      'Builds an unsigned Stellar payment transaction (XDR) from the platform wallet to the payout wallet, ' +
+      'persists the XDR and transaction id on the payout record, and leaves the payout in `pending`. ' +
+      'The caller signs and submits the XDR; it carries a `payout-<id>` memo and expires at `expiresAt` ' +
+      '(STELLAR_PAYOUT_TX_TIMEOUT_SECONDS, default 300). The payout must belong to the caller, be `approved` or ' +
+      '`pending` with no prepared transaction, and the amount must match the payout record. ' +
+      'Also available as `POST /payouts/initiate-stellar` (legacy alias).',
   })
   @ApiBody({
     type: InitiateStellarPayoutDto,
@@ -531,7 +537,7 @@ export class PayoutsController {
   })
   @ApiBadRequestResponse({
     description:
-      'Validation failed, payout is not ready, or the platform balance is insufficient',
+      'Validation failed, payout is not ready, minimum payout threshold not met, or the platform balance is insufficient',
     content: {
       'application/json': {
         schema: validationErrorSchema,
@@ -547,6 +553,10 @@ export class PayoutsController {
           invalidDestination: {
             summary: 'Invalid destination address',
             ...payoutError(400, 'Bad Request', 'Invalid destination Stellar address'),
+          },
+          minimumThreshold: {
+            summary: 'Below minimum payout threshold',
+            ...payoutError(400, 'Bad Request', 'Minimum payout amount is 10 USD'),
           },
           platformBalance: {
             summary: 'Platform wallet underfunded',

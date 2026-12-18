@@ -188,6 +188,13 @@ export const payoutDetailSelect = {
   reviewedBy: true,
   rejectedAt: true,
   rejectionReason: true,
+  wallet: {
+    select: {
+      address: true,
+      chain: true,
+      type: true,
+    },
+  },
 } as const;
 
 /**
