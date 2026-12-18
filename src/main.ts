@@ -62,12 +62,15 @@ function buildCorsOptions(isProduction: boolean) {
     process.env.ALLOWED_HEADERS,
     DEFAULT_CORS_HEADERS,
   );
+  const allowCredentials =
+    (process.env.CORS_ALLOW_CREDENTIALS ?? 'true').toLowerCase() === 'true';
 
   return {
     origin: (
       origin: string | undefined,
       callback: (error: Error | null, allow?: boolean) => void,
     ) => {
+      // Allow non-browser/server-to-server requests with no Origin header.
       if (!origin) {
         callback(null, true);
         return;
@@ -85,14 +88,17 @@ function buildCorsOptions(isProduction: boolean) {
 
       callback(new Error(`Origin ${origin} is not allowed by CORS policy`));
     },
-    credentials: true,
+    credentials: allowCredentials,
     methods: allowedMethods,
     allowedHeaders,
+    optionsSuccessStatus: 204,
+    maxAge: Number(process.env.CORS_MAX_AGE_SECONDS ?? 86400),
   };
 }
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.disable('x-powered-by');
   const logger = new Logger('Bootstrap');
   const isProduction = process.env.NODE_ENV === 'production';
   const enableSwaggerUI = !isProduction || process.env.ENABLE_SWAGGER_UI === 'true';

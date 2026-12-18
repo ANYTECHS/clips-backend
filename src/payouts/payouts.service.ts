@@ -559,6 +559,7 @@ export class PayoutsService {
         successful: verification.successful,
         confirmedAt: verification.confirmedAt,
         destination: verification.destination
+          ? (() => { try { return maskAddress(verification.destination); } catch { return verification.destination.length > 10 ? `${verification.destination.slice(0,4)}...${verification.destination.slice(-4)}` : verification.destination; } })()
           ? this.maskWalletAddress(verification.destination)
           : undefined,
         transferredAmount: verification.transferredAmount,
