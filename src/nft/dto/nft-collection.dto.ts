@@ -10,6 +10,9 @@ export class NftCollectionResponseDto {
   @ApiProperty({ example: 'Viral Clips' })
   name!: string;
 
+  @ApiProperty({ example: 'VCLIP', description: 'Collection symbol' })
+  symbol!: string;
+
   @ApiProperty({ example: 'Short-form clips selected for viral potential.' })
   description!: string;
 

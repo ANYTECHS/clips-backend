@@ -41,6 +41,42 @@ export class NftCollectionService {
     };
   }
 
+  async getCollectionName(collectionId: string): Promise<{ collectionId: string; name: string }> {
+    const collection = await this.getCollection(collectionId);
+    return { collectionId: collection.collectionId, name: collection.name };
+  }
+
+  async getCollectionSymbol(collectionId: string): Promise<{ collectionId: string; symbol: string }> {
+    const collection = await this.getCollection(collectionId);
+    return { collectionId: collection.collectionId, symbol: collection.symbol };
+  }
+
+  async updateCollectionName(collectionId: string, name: string) {
+    await this.requireCollection(collectionId);
+    const trimmed = name?.trim();
+    if (!trimmed) {
+      throw new BadRequestException('name must not be empty');
+    }
+    const collection = await this.prisma.nftCollection.update({
+      where: { collectionId },
+      data: { name: trimmed },
+    });
+    return { ...collection, metadata: collection.metadata as Record<string, unknown>, supply: await this.getSupply(collectionId) };
+  }
+
+  async updateCollectionSymbol(collectionId: string, symbol: string) {
+    await this.requireCollection(collectionId);
+    const trimmed = symbol?.trim();
+    if (!trimmed) {
+      throw new BadRequestException('symbol must not be empty');
+    }
+    const collection = await this.prisma.nftCollection.update({
+      where: { collectionId },
+      data: { symbol: trimmed },
+    });
+    return { ...collection, metadata: collection.metadata as Record<string, unknown>, supply: await this.getSupply(collectionId) };
+  }
+
   async requireCollection(collectionId: string) {
     this.validateCollectionId(collectionId);
     const collection = await this.prisma.nftCollection.findUnique({

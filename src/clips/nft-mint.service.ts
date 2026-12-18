@@ -11,6 +11,7 @@ import {
   ConflictException,
   HttpException,
   HttpStatus,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { clipOwnerInclude } from '../prisma/query-helpers';
@@ -21,6 +22,8 @@ import {
 import { IpfsUploadService } from '../nft/ipfs-upload.service';
 import { StellarService } from '../stellar/stellar.service';
 import { NftConfig } from '../nft/nft.config';
+import { ContractPauseService } from '../blockchain/contract-pause.service';
+import { GasMetricsService } from '../nft/gas-metrics.service';
 import {
   DEFAULT_NFT_COLLECTION_ID,
   isSupportedNftCollectionId,
@@ -61,6 +64,8 @@ export class NftMintService {
     private readonly ipfsUploadService: IpfsUploadService,
     private readonly stellarService: StellarService,
     private readonly nftConfig: NftConfig,
+    @Optional() private readonly contractPauseService?: ContractPauseService,
+    @Optional() private readonly gasMetricsService?: GasMetricsService,
   ) {}
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -176,6 +181,9 @@ export class NftMintService {
     collectionId?: string,
     isSoulbound = false,
   ): Promise<PrepareMintTxResult> {
+    // Emergency pause blocks minting on the prepare/enqueue path too (#1465).
+    await this.contractPauseService?.assertNotPaused();
+
     const addrValidation = this.stellarService.validateAddress(walletAddress);
     if (!addrValidation.valid) {
       throw new BadRequestException(
@@ -276,6 +284,9 @@ export class NftMintService {
     this.logger.log(
       `Mint XDR prepared — clip: ${clipId}, collection: ${selectedCollectionId}, wallet: ${walletAddress}, network: ${this.stellarService.network}, royaltyBps: ${royaltyBps}`,
     );
+
+    // Issue #1482 — record gas usage for mint operations.
+    this.gasMetricsService?.recordBenchmark('mint');
 
     return {
       xdr,
@@ -540,6 +551,12 @@ export class NftMintService {
       ]),
     ]);
 
+    // TokenData extension stored on-chain. The original backend Clip ID is
+    // persisted alongside royalties so every NFT has a direct, queryable link
+    // back to its ClipCash database record (Issue #1472).
+    const royaltyExtension = mapOf([
+      ['clip_id', nativeToScVal(String(params.clipId), { type: 'string' })],
+      ['recipients', recipientsVec],
     const royaltyExtension = mapOf([
       ['recipients', recipientsVec],
       ['is_soulbound', nativeToScVal(params.isSoulbound, { type: 'bool' })],

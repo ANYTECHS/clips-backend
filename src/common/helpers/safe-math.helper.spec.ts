@@ -9,6 +9,8 @@ import { BadRequestException } from '@nestjs/common';
 import {
   checkedRoyaltyAmount,
   checkedRoyaltyAmountBigInt,
+  calculateRoyalty,
+  calculate_royalty,
   checkedBpsAdd,
   checkedDivide,
   checkedSubtract,
@@ -435,5 +437,69 @@ describe('checkedMultiply', () => {
     const maxSqrt = 94_906_265;
     const result = checkedMultiply(maxSqrt, maxSqrt);
     expect(result).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
+  });
+});
+
+
+// ── calculateRoyalty (canonical helper / issue #1478) ───────────────────────
+
+describe('calculateRoyalty', () => {
+  it('returns 0 when salePrice is 0', () => {
+    expect(calculateRoyalty(0, 500)).toBe(0);
+  });
+
+  it('returns 0 when royaltyBps is 0', () => {
+    expect(calculateRoyalty(1_000_000, 0)).toBe(0);
+  });
+
+  it('calculates standard BPS royalty (10% of 100 XLM in stroops)', () => {
+    expect(calculateRoyalty(100_000_000, 1000)).toBe(10_000_000);
+  });
+
+  it('rounds down (truncates toward zero) for fractional results', () => {
+    // 101 * 250 / 10000 = 2.525 -> 2
+    expect(calculateRoyalty(101, 250)).toBe(2);
+    // 1 * 1 / 10000 = 0.0001 -> 0
+    expect(calculateRoyalty(1, 1)).toBe(0);
+  });
+
+  it('handles max BPS (100%)', () => {
+    expect(calculateRoyalty(999, 10_000)).toBe(999);
+  });
+
+  it('uses safe BigInt arithmetic for large values without precision loss', () => {
+    // Value chosen so naive float multiplication would be risky near safe-int boundary
+    const salePrice = 9_000_000_000_000; // 9e12 stroops
+    const bps = 250; // 2.5%
+    expect(calculateRoyalty(salePrice, bps)).toBe(225_000_000_000);
+  });
+
+  it('throws on negative salePrice', () => {
+    expect(() => calculateRoyalty(-1, 100)).toThrow(BadRequestException);
+  });
+
+  it('throws on non-integer salePrice', () => {
+    expect(() => calculateRoyalty(1.5, 100)).toThrow(BadRequestException);
+  });
+
+  it('throws on negative bps', () => {
+    expect(() => calculateRoyalty(100, -1)).toThrow(BadRequestException);
+  });
+
+  it('throws on bps above 10000', () => {
+    expect(() => calculateRoyalty(100, 10_001)).toThrow(BadRequestException);
+  });
+
+  it('throws when result exceeds Number.MAX_SAFE_INTEGER', () => {
+    expect(() => calculateRoyalty(Number.MAX_SAFE_INTEGER, 10_000)).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('calculate_royalty alias behaves identically', () => {
+    expect(calculate_royalty(100_000_000, 1000)).toBe(
+      calculateRoyalty(100_000_000, 1000),
+    );
+    expect(calculate_royalty).toBe(calculateRoyalty);
   });
 });

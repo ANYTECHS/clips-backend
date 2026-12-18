@@ -17,6 +17,7 @@
  *  RoyaltyUpdated      { updated_by, old_creator_bps, new_creator_bps,
  *                        old_platform_bps, new_platform_bps }
  *  RoyaltyRecipientUpdated { token_id, old_recipient, new_recipient }
+ *  BatchMint           { count, token_ids }
  *  MetadataRefreshed   { token_id, updated_by, new_metadata_uri }
  *  PauseScheduled      { requested_by, requested_at, scheduled_for, reason }
  *  Paused              { paused_by, activated_at }
@@ -36,6 +37,7 @@ export const SOROBAN_NFT_EVENT_TYPES = [
   'RoyaltyClaimed',
   'RoyaltyUpdated',
   'RoyaltyRecipientUpdated',
+  'BatchMint',
   'MetadataRefreshed',
   'PauseScheduled',
   'Paused',

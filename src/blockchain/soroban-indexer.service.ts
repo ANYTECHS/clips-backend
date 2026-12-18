@@ -209,6 +209,17 @@ export class SorobanIndexerService
       // Per-event side effects
       // -----------------------------------------------------------------------
 
+      if (
+        parsed.eventType === 'Mint' ||
+        parsed.eventType === 'Transfer' ||
+        parsed.eventType === 'RoyaltyPaid' ||
+        parsed.eventType === 'Burn'
+      ) {
+        this.logger.log(
+          `Indexed ${parsed.eventType} event tokenId=${parsed.tokenId ?? 'n/a'} tx=${parsed.txHash}`,
+        );
+      }
+
       if (parsed.eventType === 'RoyaltyClaimed') {
         await this.royaltyClaimHistoryService.recordClaim({
           tokenId: parsed.tokenId ?? 0,

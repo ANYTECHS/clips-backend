@@ -15,6 +15,7 @@ import {
   NftOwnerResponseDto,
   NftBalanceResponseDto,
   NftTokenUriResponseDto,
+  TokensOfOwnerResponseDto,
 } from './dto/nft-owner.dto';
 import {
   RoyaltyConfigResponseDto,
@@ -132,22 +133,105 @@ export class NftStandardQueriesService {
       this.logger.warn(`Failed to query contract balance for ${walletAddress}: ${err}`);
     }
 
-    // Fall back to in-memory store
-    let balance = 0;
-    const tokenIds: string[] = [];
-
-    this.nftOwners.forEach((owner, tokenId) => {
-      if (owner === walletAddress) {
-        tokenIds.push(tokenId);
-        balance++;
-      }
-    });
-
+    // Fall back to a single pass over the in-memory owner index
+    const tokenIds = this.collectOwnerTokenIds(walletAddress);
     return {
       walletAddress,
-      balance,
+      balance: tokenIds.length,
       tokenIds,
     };
+  }
+
+  /**
+   * Return all token IDs owned by a wallet (Issue #1471), with bounded,
+   * paginated results suitable for profile pages and galleries.
+   *
+   * Calls the contract's `tokens_of_owner(owner, start, limit)` view function
+   * and falls back to a single pass over the local owner index when the
+   * contract call is unavailable.
+   */
+  async tokensOfOwner(
+    walletAddress: string,
+    options: { limit?: number; offset?: number } = {},
+  ): Promise<TokensOfOwnerResponseDto> {
+    const addressCheck = this.stellarService.validateAddress(walletAddress);
+    if (!addressCheck.valid) {
+      throw new BadRequestException(`Invalid wallet address: ${addressCheck.message}`);
+    }
+
+    const limit = options.limit ?? 50;
+    const offset = options.offset ?? 0;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new BadRequestException('limit must be an integer between 1 and 100');
+    }
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new BadRequestException('offset must be a non-negative integer');
+    }
+
+    try {
+      const result = await this.callViewFunction('tokens_of_owner', [
+        StellarSdk.nativeToScVal(walletAddress, { type: 'address' }),
+        StellarSdk.nativeToScVal(BigInt(offset), { type: 'u32' }),
+        StellarSdk.nativeToScVal(BigInt(limit), { type: 'u32' }),
+      ]);
+
+      if (Array.isArray(result)) {
+        const tokenIds = result.slice(0, limit).map(String);
+        return {
+          walletAddress,
+          tokenIds,
+          total: offset + tokenIds.length,
+          limit,
+          offset,
+          nextOffset: tokenIds.length === limit ? offset + limit : null,
+        };
+      }
+      if (result && typeof result === 'object' && Array.isArray((result as any).tokens)) {
+        const tokenIds = (result as any).tokens.slice(0, limit).map(String);
+        const total = Number((result as any).total) || offset + tokenIds.length;
+        return {
+          walletAddress,
+          tokenIds,
+          total,
+          limit,
+          offset,
+          nextOffset: offset + tokenIds.length < total ? offset + limit : null,
+        };
+      }
+    } catch (err) {
+      this.logger.debug(`Contract tokens_of_owner failed: ${err}`);
+    }
+
+    // Single-pass local fallback, sorted for stable pagination.
+    const owned = this.collectOwnerTokenIds(walletAddress);
+    const tokenIds = owned.slice(offset, offset + limit);
+    return {
+      walletAddress,
+      tokenIds,
+      total: owned.length,
+      limit,
+      offset,
+      nextOffset: offset + tokenIds.length < owned.length ? offset + limit : null,
+    };
+  }
+
+  /** Snake-case alias matching the Soroban `tokens_of_owner` view function. */
+  async tokens_of_owner(
+    walletAddress: string,
+    options: { limit?: number; offset?: number } = {},
+  ): Promise<TokensOfOwnerResponseDto> {
+    return this.tokensOfOwner(walletAddress, options);
+  }
+
+  /**
+   * Single pass over the owner index, collecting IDs for one wallet.
+   */
+  private collectOwnerTokenIds(walletAddress: string): string[] {
+    const tokenIds: string[] = [];
+    this.nftOwners.forEach((owner, tokenId) => {
+      if (owner === walletAddress) tokenIds.push(tokenId);
+    });
+    return tokenIds.sort((a, b) => Number(a) - Number(b));
   }
 
   /**
@@ -160,7 +244,17 @@ export class NftStandardQueriesService {
       throw new BadRequestException(`Invalid token ID: ${tokenId}`);
     }
 
-    // Try to query from contract first
+    // Prefer explicitly configured per-token URI (custom URI per clip).
+    const customUri = this.nftMetadataUris.get(tokenId);
+    if (customUri) {
+      return {
+        tokenId,
+        uri: customUri,
+        contentType: 'json',
+      };
+    }
+
+    // Try to query from contract when no custom URI is configured.
     try {
       const uri = await this.queryContractTokenUri(tokenId);
       if (uri) {
@@ -174,13 +268,35 @@ export class NftStandardQueriesService {
       this.logger.warn(`Failed to query contract token URI for ${tokenId}: ${err}`);
     }
 
-    // Fall back to in-memory store or default
-    const uri =
-      this.nftMetadataUris.get(tokenId) || `https://clips.cash/metadata/${tokenId}`;
+    // Fall back to default
+    const uri = `https://clips.cash/metadata/${tokenId}`;
 
     return {
       tokenId,
       uri,
+      contentType: 'json',
+    };
+  }
+
+  /**
+   * Set a custom token URI for a specific NFT/clip.
+   * Allows each NFT to point at its own IPFS metadata.
+   */
+  async setTokenUri(tokenId: string, uri: string): Promise<NftTokenUriResponseDto> {
+    if (!tokenId || isNaN(parseInt(tokenId, 10))) {
+      throw new BadRequestException(`Invalid token ID: ${tokenId}`);
+    }
+    if (!uri || typeof uri !== 'string' || !uri.trim()) {
+      throw new BadRequestException('Token URI is required');
+    }
+
+    const normalizedUri = uri.trim();
+    this.nftMetadataUris.set(tokenId, normalizedUri);
+    this.logger.log(`Set custom token URI for token ${tokenId}: ${normalizedUri}`);
+
+    return {
+      tokenId,
+      uri: normalizedUri,
       contentType: 'json',
     };
   }

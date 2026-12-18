@@ -171,6 +171,58 @@ You always stay in control:
 | **Token Standard** | Stellar Native XLM | User payouts in XLM |
 | **NFT Implementation** | Soroban contract | Customizable royalties & metadata |
 
+## Major Features
+
+- **Video ingestion & clip generation:** Upload videos, detect moments, and generate clips with FFmpeg-backed processing.
+- **Async job processing:** BullMQ queues handle clip generation, posting, NFT minting, email delivery, and payout retries.
+- **Social publishing:** Publish clips to supported platforms through the posting pipeline.
+- **Wallets & payouts:** Connect Stellar wallets, track earnings, and process payouts.
+- **NFT minting:** Mint clip NFTs and manage royalty-related metadata via Soroban/Stellar integrations.
+- **Observability & operations:** Health checks, queue dashboard/metrics, and structured logging.
+
+## Backend Architecture
+
+The backend is a modular NestJS application.
+
+- **API layer:** Controllers expose REST endpoints (auth, videos/clips, wallets, payouts, NFT, admin/queue operations).
+- **Domain/services layer:** Services contain business logic and orchestrate Prisma, queues, and external integrations.
+- **Data layer:** Prisma ORM manages PostgreSQL models and migrations.
+- **Async workers:** BullMQ processors run background jobs for CPU/IO-heavy workflows.
+- **Integrations:** Cloudinary (media), Ayrshare/social APIs (posting), Stellar Horizon/Soroban RPC (payments/NFT), Pinata/IPFS (metadata).
+
+### Database
+
+- **PostgreSQL** is the primary relational database.
+- **Prisma** provides schema management, migrations, and typed database access.
+- Local setup uses `DATABASE_URL` (see `.env.example` / Getting Started).
+
+### Redis and BullMQ
+
+- **Redis** is used for queue backing (and cache/rate-limit related features where configured).
+- **BullMQ** manages background jobs with retries/backoff for clip generation, posting, NFT minting, email delivery, and payout workflows.
+- Worker concurrency and queue behavior are configured via environment variables (see `.env.example`).
+
+### Stellar and Soroban Integration
+
+- **Stellar** is used for wallet/payout operations (Horizon + network configuration).
+- **Soroban** smart contracts are used for NFT mint/royalty flows.
+- Configure network and contract values with `STELLAR_NETWORK`, `SOROBAN_RPC_URL`, `SOROBAN_NFT_CONTRACT_ID`, and related `.env` variables.
+
+## Local Development
+
+See [Getting Started](#getting-started) for the full setup. Quick local flow:
+
+```bash
+docker compose up -d
+cp .env.example .env
+npm install
+npx prisma migrate dev
+npm run start:dev
+```
+
+- API: `http://localhost:3000`
+- Swagger (dev): `http://localhost:3000/api/docs`
+
 ## Getting Started
 
 ### Prerequisites

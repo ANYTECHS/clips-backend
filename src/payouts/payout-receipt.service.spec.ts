@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StellarService } from '../stellar/stellar.service';
 import { PayoutReceiptService } from './payout-receipt.service';
 import { EarningsService } from '../earnings/earnings.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { FeeService } from './fee.service';
 import { PayoutApprovalService } from './payout-approval.service';
 import { ConfigService } from '../config/config.service';
@@ -44,6 +45,7 @@ describe('PayoutsService receipts', () => {
         { provide: StellarService, useValue: {} },
         { provide: PayoutReceiptService, useValue: receiptService },
         { provide: EarningsService, useValue: {} },
+        { provide: EarningsAggregationService, useValue: {} },
         { provide: FeeService, useValue: {} },
         { provide: PayoutApprovalService, useValue: {} },
         { provide: ConfigService, useValue: {} },

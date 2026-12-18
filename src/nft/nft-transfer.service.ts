@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import StellarSdk from '@stellar/stellar-sdk';
@@ -19,6 +20,7 @@ import {
 import { TransferNftResponseDto } from './dto/transfer-nft.dto';
 import { AdminContractService } from './admin-contract.service';
 import { ContractPauseService } from '../blockchain/contract-pause.service';
+import { GasMetricsService } from './gas-metrics.service';
 
 /**
  * Builds unsigned Soroban `transfer_with_royalty` transactions (Issue #843).
@@ -43,6 +45,7 @@ export class NftTransferService {
     private readonly adminContractService: AdminContractService,
     private readonly contractPauseService: ContractPauseService,
     private readonly eventEmitter?: EventEmitter2,
+    @Optional() private readonly gasMetricsService?: GasMetricsService,
   ) {}
 
   private get CONTRACT_ID(): string {
@@ -155,6 +158,9 @@ export class NftTransferService {
     this.logger.log(
       `Prepared transfer XDR for token ${tokenId}: ${fromWallet.slice(0, 8)}… → ${toWallet.slice(0, 8)}…`,
     );
+
+    // Issue #1482 — record gas usage for transfer operations.
+    this.gasMetricsService?.recordBenchmark('transfer');
 
     return {
       xdr: tx.toXDR(),

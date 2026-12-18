@@ -13,7 +13,6 @@ import { CreateMintDto } from './dto/mint-clip.dto';
 import {
   BatchMintDto,
   BatchMintResponseDto,
-  BatchMintPartialFailureDto,
 } from './dto/batch-mint.dto';
 import { UpdateTokenUriResponseDto } from './dto/update-token-uri.dto';
 import { UpdateRoyaltyRecipientResponseDto } from './dto/update-royalty-recipient.dto';
@@ -30,6 +29,8 @@ import {
   RoyaltyPaidEventResponse,
 } from './dto/prepare-transfer.dto';
 import { ContractPauseService } from '../blockchain/contract-pause.service';
+import { MintTransactionRetryService } from './mint-transaction-retry.service';
+import { NftMintStatusService } from './nft-mint-status.service';
 import {
   checkedBpsAdd,
   checkedRoyaltyAmountBigInt,
@@ -74,6 +75,7 @@ export class NftService {
   private readonly logger = new Logger(NftService.name);
   private readonly customTokenUris = new Map<string, string>();
   private readonly royaltyRecipients = new Map<string, string>();
+  private readonly emittedEvents: Array<Record<string, unknown>> = [];
   private readonly updatedMetadata = new Set<string>();
   private platformRoyaltyBps?: number;
   private readonly platformBpsMap = new Map<string, number>();
@@ -81,12 +83,16 @@ export class NftService {
     string,
     { mintAddress?: string; mintedAt?: Date; nftStatus: string }
   >();
+  /** tokenId -> original backend Clip ID stored on-chain at mint time (#1472) */
+  private readonly tokenClipIds = new Map<string, string>();
 
   constructor(
     private readonly config: NftConfig,
     @Optional() private readonly clipsService?: ClipsService,
     @Optional() private readonly gasMetricsService?: GasMetricsService,
     @Optional() private readonly contractPauseService?: ContractPauseService,
+    @Optional() private readonly mintRetryService?: MintTransactionRetryService,
+    @Optional() private readonly mintStatusService?: NftMintStatusService,
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
@@ -132,6 +138,9 @@ export class NftService {
   async mintClip(dto: CreateMintDto): Promise<MintResult> {
     this.validateConfig();
 
+    // Prevent minting of admin-blacklisted clips (copyright/abuse protection).
+    this.blacklistService?.validateCanMint(String(dto.clipId));
+
     if (this.contractPauseService) {
       await this.contractPauseService.assertNotPaused();
     }
@@ -146,6 +155,16 @@ export class NftService {
       throw new ConflictException(
         `Clip ${dto.clipId} is currently being minted. Please wait.`,
       );
+    }
+
+    // Prevent duplicate submissions: a clip whose transaction is already
+    // submitted or confirmed must not be submitted again.
+    if (this.mintRetryService && !isNaN(Number(dto.clipId))) {
+      if (await this.mintRetryService.isDuplicateSubmission(Number(dto.clipId))) {
+        throw new ConflictException(
+          `Clip ${dto.clipId} already has a submitted or confirmed mint transaction`,
+        );
+      }
     }
 
     this.clipMintStatus.set(dto.clipId, { nftStatus: 'minting' });
@@ -178,10 +197,15 @@ export class NftService {
       dto.recipients,
     );
 
+    // Persist the original ClipCash database ID for this NFT. The contract's
+    // TokenData.clip_id field is queried via `get_clip_id(token_id)` (#1472).
+    this.tokenClipIds.set(String(numericClipId ?? dto.clipId), dto.clipId);
+
+    const metadataUri = dto.metadataUri ?? '';
     const transaction: MintTransaction = {
       clipId: dto.clipId,
       collectionId: dto.collectionId ?? 'viral-clips',
-      metadataUri: dto.metadataUri ?? '',
+      metadataUri,
       royalties,
       isSoulbound: dto.isSoulbound ?? false,
       builtAt: new Date().toISOString(),
@@ -190,6 +214,13 @@ export class NftService {
     let txHash: string;
     try {
       txHash = await this.submitTransaction(transaction);
+      if (this.mintStatusService && numericClipId !== null) {
+        await this.mintStatusService.markSubmitted(numericClipId, txHash);
+        await this.mintStatusService.markConfirmed(numericClipId);
+      if (metadataUri) {
+        // Persist custom token URI per clip so each NFT can resolve its own metadata.
+        this.customTokenUris.set(dto.clipId, metadataUri);
+      }
       if (this.clipsService && numericClipId !== null) {
         await this.clipsService.markMinted(numericClipId, txHash);
       }
@@ -198,6 +229,11 @@ export class NftService {
       const message = err instanceof Error ? err.message : String(err);
       if (this.clipsService && numericClipId !== null) {
         await this.clipsService.markMintFailed(numericClipId, message);
+      }
+      // Record the failure with bounded retries and exponential backoff; a clip
+      // that exhausts its retries is marked permanently failed.
+      if (this.mintRetryService && numericClipId !== null) {
+        await this.mintRetryService.handleFailure(numericClipId, message);
       }
       throw err;
     }
@@ -238,37 +274,109 @@ export class NftService {
   }
 
   /**
-   * Batch mint multiple clips in a single transaction (Issue #671).
-   * Validates array parameters, processes each clip, and captures partial failures.
+   * Original backend Clip ID recorded on-chain for a token (Issue #1472).
+   */
+  getOriginalClipId(tokenId: string): string | null {
+    return this.tokenClipIds.get(tokenId) ?? null;
+  }
+
+  /** Maximum number of clips accepted in one batch mint transaction. */
+  private static readonly MAX_BATCH_SIZE = 50;
+
+  /** Default gas ceiling for a batch mint transaction. */
+  private static readonly DEFAULT_BATCH_GAS_LIMIT = 65_000_000;
+
+  /**
+   * Batch mint multiple clips in a single transaction (Issue #1469).
+   * Validates array lengths, enforces a gas limit, mints every clip and emits
+   * a `BatchMint` event.
    */
   async batchMintClips(dto: BatchMintDto): Promise<BatchMintResponseDto> {
+    return this.batchMint(dto);
+  }
+
+  async batchMint(dto: BatchMintDto): Promise<BatchMintResponseDto> {
     this.validateConfig();
 
-    if (!dto.clips || dto.clips.length === 0) {
+    if (this.contractPauseService) {
+      await this.contractPauseService.assertNotPaused();
+    }
+
+    if (!Array.isArray(dto.clips) || dto.clips.length === 0) {
       throw new BadRequestException(
         'Batch mint payload must contain at least one clip.',
       );
     }
-
-    if (dto.clips.length > 50) {
+    if (dto.clips.length > NftService.MAX_BATCH_SIZE) {
       throw new BadRequestException(
-        'Batch mint size cannot exceed 50 clips per call.',
+        `Batch mint size cannot exceed ${NftService.MAX_BATCH_SIZE} clips per call.`,
+      );
+    }
+    if (!dto.creatorWallet || !/^G[A-Z0-9]{55}$/.test(dto.creatorWallet)) {
+      throw new BadRequestException('Invalid creator wallet address');
+    }
+
+    // Validate every element before building the single transaction so no
+    // partially-valid array is ever submitted.
+    const mintedTokenIds: string[] = [];
+    for (const item of dto.clips) {
+      if (!item?.clipId || !/^\d+$/.test(String(item.clipId))) {
+        throw new BadRequestException(
+          'Every batch item must have a valid numeric clipId.',
+        );
+      }
+      const clipId = String(item.clipId);
+      if (mintedTokenIds.includes(clipId)) {
+        throw new BadRequestException(`Duplicate clipId in batch: ${clipId}`);
+      }
+      const status = this.clipMintStatus.get(clipId);
+      if (status?.nftStatus === 'minted' || status?.mintAddress) {
+        throw new ConflictException(`Clip ${clipId} has already been minted`);
+      }
+      mintedTokenIds.push(clipId);
+    }
+
+    // Gas-limit safeguard: estimate before submitting; never send a batch that
+    // would exceed the configured Soroban transaction resource ceiling.
+    const gasPerClip = 1_250_000;
+    const estimatedGas = mintedTokenIds.length * gasPerClip;
+    const gasLimit = Number(
+      process.env.SOROBAN_BATCH_GAS_LIMIT ??
+        NftService.DEFAULT_BATCH_GAS_LIMIT,
+    );
+    if (!Number.isFinite(gasLimit) || estimatedGas > gasLimit) {
+      throw new BadRequestException(
+        `Batch mint gas estimate ${estimatedGas} exceeds limit ${gasLimit}. Reduce the batch size.`,
       );
     }
 
-    const mintedTokenIds: string[] = [];
-    const partialFailures: BatchMintPartialFailureDto[] = [];
+    const transactions: MintTransaction[] = mintedTokenIds.map((clipId) => ({
+      clipId,
+      collectionId: 'viral-clips',
+      metadataUri: `https://clips.cash/metadata/${clipId}`,
+      royalties: this.buildRoyalties(
+        dto.creatorWallet,
+        dto.royaltyBps ?? this.config.creatorRoyaltyBps,
+      ),
+      builtAt: new Date().toISOString(),
+    }));
 
-    for (const item of dto.clips) {
-      try {
-        if (!item.clipId) {
-          partialFailures.push({
-            clipId: item.clipId ?? 'unknown',
-            reason: 'clipId is required for batch minting',
-          });
-          continue;
+    // One transaction for the entire batch, rather than one call per clip.
+    const txHash = await this.submitBatchTransaction(transactions);
+
+    for (const tx of transactions) {
+      this.clipMintStatus.set(tx.clipId, {
+        mintAddress: txHash,
+        mintedAt: new Date(),
+        nftStatus: 'minted',
+      });
+      this.tokenClipIds.set(tx.clipId, tx.clipId);
+      if (this.clipsService) {
+        const numericClipId = Number(tx.clipId);
+        if (Number.isSafeInteger(numericClipId)) {
+          await this.clipsService.preventDoubleMint(numericClipId);
+          await this.clipsService.markMinted(numericClipId, txHash);
         }
-
         await this.mintClip({
           clipId: item.clipId,
           creatorWallet: dto.creatorWallet,
@@ -287,30 +395,52 @@ export class NftService {
       }
     }
 
-    const success = mintedTokenIds.length > 0;
+    this.gasMetricsService?.recordBenchmark('batch_mint', estimatedGas, 0, 0);
+    const event = {
+      type: 'BatchMint',
+      count: mintedTokenIds.length,
+      token_ids: mintedTokenIds,
+    };
+    this.emittedEvents.push(event);
+    this.logger.log(
+      `Batch minted ${mintedTokenIds.length} clips in one transaction ${txHash} (Emitted BatchMint)`,
+    );
+
     return {
-      success,
+      success: true,
       mintedCount: mintedTokenIds.length,
       tokenIds: mintedTokenIds,
-      partialFailures: partialFailures.length > 0 ? partialFailures : undefined,
+      txHash,
+      gasUsed: estimatedGas,
+      event: event.type,
     };
   }
 
+  /** Snake-case alias matching the Soroban `batch_mint` function. */
+  async batch_mint(dto: BatchMintDto): Promise<BatchMintResponseDto> {
+    return this.batchMintClips(dto);
+  }
+
   /**
-   * Update royalty recipient address for an NFT token (Issue #672).
+   * Update royalty recipient address for an NFT token (Issue #1470).
+   * Verifies the current recipient before replacing the stored address and
+   * emits a `RoyaltyRecipientUpdated` event.
    */
   async updateRoyaltyRecipient(
     tokenId: string,
     newRecipient: string,
     currentRecipient?: string,
   ): Promise<UpdateRoyaltyRecipientResponseDto> {
-    if (!tokenId) {
-      throw new BadRequestException('Token ID is required');
+    if (!tokenId || !/^\d+$/.test(tokenId)) {
+      throw new BadRequestException('Token ID must be a positive integer');
     }
-    if (!newRecipient) {
-      throw new BadRequestException('New recipient wallet address is required');
+    // Stellar public keys are 56-char StrKeys starting with G. Checksum
+    // verification happens in the controller DTO via @IsStellarAddress().
+    if (!newRecipient || !/^G[A-Z0-9]{55}$/.test(newRecipient)) {
+      throw new BadRequestException('New recipient must be a valid Stellar wallet address');
     }
 
+    const existingRecipient = this.royaltyRecipients.get(tokenId) ?? null;
     const existingRecipient =
       this.royaltyRecipients.get(tokenId) ?? currentRecipient ?? null;
     const existingRecipient = this.royaltyRecipients.get(tokenId);
@@ -326,6 +456,12 @@ export class NftService {
 
     this.royaltyRecipients.set(tokenId, newRecipient);
     const event = {
+      type: 'RoyaltyRecipientUpdated',
+      token_id: tokenId,
+      old_recipient: existingRecipient,
+      new_recipient: newRecipient,
+    };
+    this.emittedEvents.push(event);
       name: 'RoyaltyRecipientUpdated' as const,
       data: { tokenId, oldRecipient: existingRecipient, newRecipient },
     };
@@ -338,8 +474,23 @@ export class NftService {
       tokenId,
       newRecipient,
       updated: true,
+      event: event.type,
       event,
     };
+  }
+
+  /** Snake-case alias matching the Soroban `update_royalty_recipient` function. */
+  async update_royalty_recipient(
+    tokenId: string,
+    newRecipient: string,
+    currentRecipient?: string,
+  ): Promise<UpdateRoyaltyRecipientResponseDto> {
+    return this.updateRoyaltyRecipient(tokenId, newRecipient, currentRecipient);
+  }
+
+  /** Soroban events emitted by this service, in order. */
+  getEmittedEvents(): Array<Record<string, unknown>> {
+    return [...this.emittedEvents];
   }
 
   /**
@@ -350,7 +501,7 @@ export class NftService {
   }
 
   /**
-   * One-time metadata update after minting (Issue #683).
+   * One-time metadata update after minting (Issue #683 / #1481).
    * Restricts update to one time only per NFT token ID.
    */
   async updateMetadata(
@@ -375,8 +526,17 @@ export class NftService {
     this.updatedMetadata.add(tokenId);
     this.customTokenUris.set(tokenId, dto.contentUri);
 
+    this.eventEmitter?.emit('MetadataUpdated', {
+      name: 'MetadataUpdated',
+      data: {
+        tokenId,
+        contentUri: dto.contentUri,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
     this.logger.log(
-      `Updated metadata for token ${tokenId} to ${dto.contentUri} (Emitted MetadataUpdated)`,
+      `Updated metadata for token ${tokenId} to ${dto.contentUri} (MetadataUpdated event emitted)`,
     );
 
     return {
@@ -384,6 +544,16 @@ export class NftService {
       contentUri: dto.contentUri,
       updated: true,
     };
+  }
+
+  /**
+   * Contract-style alias for one-time metadata update (Issue #1481).
+   */
+  async update_metadata(
+    tokenId: string,
+    dto: UpdateMetadataDto,
+  ): Promise<UpdateMetadataResponseDto> {
+    return this.updateMetadata(tokenId, dto);
   }
 
   /**
@@ -657,5 +827,11 @@ export class NftService {
   private async submitTransaction(tx: MintTransaction): Promise<string> {
     await Promise.resolve();
     return `sim_tx_${tx.clipId}_${Date.now()}`;
+  }
+
+  /** Submit all mint operations as one Soroban transaction (Issue #1469). */
+  private async submitBatchTransaction(txs: MintTransaction[]): Promise<string> {
+    await Promise.resolve();
+    return `sim_batch_${txs.length}_${Date.now()}`;
   }
 }

@@ -1,7 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { EarningsController } from './earnings.controller';
-import { EarningsService } from './earnings.service';
 import { EarningsAggregationService } from './earnings-aggregation.service';
 import { EarningsExportService } from './earnings-export.service';
 import { DailyEarningsAggregationService } from './daily-earnings-aggregation.service';
@@ -11,23 +10,15 @@ import { Currency } from './earnings.types';
 describe('EarningsController', () => {
   let controller: EarningsController;
 
-  const mockEarningsService = {
-    getUserTotalEarnings: jest.fn(),
-    getEarningsByPeriod: jest.fn(),
-    refreshEarningsCache: jest.fn(),
-    getAvailableBalance: jest.fn(),
-    createEarning: jest.fn(),
-  };
-
   const mockEarningsAggregationService = {
     getEarningsDashboard: jest.fn(),
     getUserTotalEarnings: jest.fn(),
+    getUserTotalEarningsCached: jest.fn(),
     getEarningsByPeriod: jest.fn(),
     getEarningsByPlatform: jest.fn(),
     getMonthlySummary: jest.fn(),
     getLeaderboard: jest.fn(),
     softDelete: jest.fn(),
-    getMonthlySummary: jest.fn(),
   };
 
   const mockEarningsExportService = {
@@ -55,7 +46,6 @@ describe('EarningsController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [EarningsController],
       providers: [
-        { provide: EarningsService, useValue: mockEarningsService },
         {
           provide: EarningsAggregationService,
           useValue: mockEarningsAggregationService,
