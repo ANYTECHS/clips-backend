@@ -107,4 +107,22 @@ export class BatchMintResponseDto {
     example: [{ clipId: '102', reason: 'Posted clips cannot be minted' }],
   })
   partialFailures?: BatchMintPartialFailureDto[];
+
+  @ApiPropertyOptional({
+    description: 'Hash of the single transaction that minted the whole batch',
+    example: 'sim_batch_3_1710000000000',
+  })
+  txHash?: string;
+
+  @ApiPropertyOptional({
+    description: 'Total gas consumed by the batch',
+    example: 3750000,
+  })
+  gasUsed?: number;
+
+  @ApiPropertyOptional({
+    description: 'Name of the Soroban event emitted for this batch',
+    example: 'BatchMint',
+  })
+  event?: string;
 }
