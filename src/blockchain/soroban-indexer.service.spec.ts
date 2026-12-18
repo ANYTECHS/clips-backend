@@ -173,6 +173,33 @@ describe('SorobanIndexerService event indexing', () => {
     expect(call.amount).toBe('50000');
   });
 
+  it('retries claim history when blockchain event storage fails', async () => {
+    jest.spyOn(rpcServer, 'getEvents').mockResolvedValue({
+      events: [
+        {
+          txHash: 'tx-claim',
+          eventIndex: 0,
+          ledger: 10,
+          topic: ['RoyaltyClaimed', 42],
+          value: {
+            recipient: 'G'.padEnd(56, 'A'),
+            amount: '50000',
+            asset: 'C'.padEnd(56, 'B'),
+          },
+        },
+      ],
+    });
+    storedEvents.create.mockRejectedValueOnce(
+      new Error('blockchain event storage failed'),
+    );
+
+    await expect(service.indexOnce()).rejects.toThrow(
+      'blockchain event storage failed',
+    );
+
+    expect(claimHistory.recordClaim).toHaveBeenCalledTimes(1);
+  });
+
   it('skips unknown event types without throwing', async () => {
     jest.spyOn(rpcServer, 'getEvents').mockResolvedValue({
       events: [

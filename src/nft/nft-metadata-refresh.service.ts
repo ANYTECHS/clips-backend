@@ -3,7 +3,9 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminContractService } from './admin-contract.service';
 import { RefreshMetadataResponseDto } from './dto/refresh-metadata.dto';
@@ -21,6 +23,7 @@ export class NftMetadataRefreshService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly adminContractService: AdminContractService,
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   async prepareRefreshWithCooldown(
@@ -43,6 +46,20 @@ export class NftMetadataRefreshService {
         tokenId,
         adminAddress,
         refreshedAt: new Date(),
+      },
+    });
+
+    const refreshedAt = new Date().toISOString();
+    this.eventEmitter?.emit('MetadataRefreshed', {
+      name: 'MetadataRefreshed',
+      data: {
+        tokenId,
+        updatedBy: adminAddress,
+        metadataUri:
+          typeof metadata.contentUri === 'string'
+            ? metadata.contentUri
+            : undefined,
+        refreshedAt,
       },
     });
 
@@ -81,7 +98,9 @@ export class NftMetadataRefreshService {
 
     const elapsed = Date.now() - latest.refreshedAt.getTime();
     if (elapsed < COOLDOWN_MS) {
-      const daysLeft = Math.ceil((COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000));
+      const daysLeft = Math.ceil(
+        (COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000),
+      );
       throw new HttpException(
         {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,

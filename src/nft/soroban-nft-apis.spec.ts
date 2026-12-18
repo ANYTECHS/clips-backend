@@ -219,6 +219,7 @@ describe('NftMetadataRefreshService (Issue #837)', () => {
     service = new NftMetadataRefreshService(
       prisma as any,
       adminContractService as any,
+      mockEventEmitter as any,
     );
   });
 
@@ -227,10 +228,22 @@ describe('NftMetadataRefreshService (Issue #837)', () => {
 
     const result = await service.prepareRefreshWithCooldown(42, 'GADMIN...', {
       name: 'Updated',
+      contentUri: 'ipfs://updated',
     });
 
     expect(result.xdr).toBe('mock-xdr');
     expect(prisma.nftMetadataRefresh.create).toHaveBeenCalled();
+    expect(mockEventEmitter.emit).toHaveBeenCalledWith(
+      'MetadataRefreshed',
+      expect.objectContaining({
+        name: 'MetadataRefreshed',
+        data: expect.objectContaining({
+          tokenId: 42,
+          updatedBy: 'GADMIN...',
+          metadataUri: 'ipfs://updated',
+        }),
+      }),
+    );
   });
 
   it('returns 429 when within 30-day cooldown', async () => {
