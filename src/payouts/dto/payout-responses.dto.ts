@@ -122,6 +122,17 @@ export class PayoutResponseDto {
   })
   stellarXdr?: string | null;
 
+  @ApiPropertyOptional({
+    description: 'Destination wallet details with masked address for display',
+    example: { address: 'GC6X...KJ93XD', chain: 'stellar', type: 'freighter' },
+    nullable: true,
+  })
+  wallet?: {
+    address: string;
+    chain?: string;
+    type?: string;
+  } | null;
+
   @ApiProperty({
     example: '2026-07-27T12:00:00.000Z',
     description: 'Creation timestamp',
@@ -212,8 +223,8 @@ export class HorizonTxStatusDto {
   confirmedAt?: Date;
 
   @ApiPropertyOptional({
-    example: 'GABCDEF...',
-    description: 'Destination Stellar address (present when found)',
+    example: 'GABC...CDEF',
+    description: 'Masked destination Stellar address (present when found)',
   })
   destination?: string;
 
@@ -320,8 +331,8 @@ export class OnChainTransactionStateDto {
   confirmedAt?: Date;
 
   @ApiPropertyOptional({
-    example: 'GABCDEF...',
-    description: 'Destination Stellar address (only set when found)',
+    example: 'GABC...CDEF',
+    description: 'Masked destination Stellar address (only set when found)',
   })
   destination?: string;
 

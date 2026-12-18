@@ -31,7 +31,7 @@ export class WalletsService {
   }
 
   /**
-   * Partially masks a wallet address for display (Issue #763).
+   * Partially masks a wallet address for display (Issue #763 / #1439).
    *
    * Exposed here so callers outside the wallets module can render an address
    * the same way `listWallets` / `getWalletById` / `connect` already do,
@@ -39,6 +39,15 @@ export class WalletsService {
    * {@link maskAddress} helper so there is a single masking implementation.
    */
   maskAddress(address: string): string {
+    return maskAddress(address);
+  }
+
+  /**
+   * Helper for masking sensitive address fields in API responses.
+   * Returns null/undefined as-is; masks non-empty strings.
+   */
+  maskAddressForDisplay(address?: string | null): string | null | undefined {
+    if (address === null || address === undefined) return address;
     return maskAddress(address);
   }
 }
