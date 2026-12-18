@@ -154,7 +154,6 @@ model NftMintStatus {
   updatedAt        DateTime  @updatedAt
   clip             Clip      @relation(fields: [clipId], references: [id], onDelete: Cascade)
 
-  @@index([clipId])
   @@index([stage])
   @@index([permanentFailure])
 }
@@ -175,7 +174,6 @@ model ClipRoyalty {
   updatedAt        DateTime  @updatedAt
   clip             Clip      @relation(fields: [clipId], references: [id], onDelete: Cascade)
 
-  @@index([clipId])
   @@index([recipientAddress])
 }
 
@@ -572,7 +570,6 @@ model NftTransfer {
   createdAt     DateTime @default(now())
 
   @@unique([txHash, tokenId])
-  @@index([tokenId])
   @@index([transferredAt])
   @@index([tokenId, transferredAt])
 }
