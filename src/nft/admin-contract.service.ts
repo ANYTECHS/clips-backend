@@ -135,6 +135,52 @@ export class AdminContractService {
     };
   }
 
+  /**
+   * Prepare the owner-only `upgrade(new_wasm_hash)` transaction (Issue #1460).
+   *
+   * Returns unsigned XDR; only the contract owner can sign and submit it. Run
+   * `migrate()` afterwards as described in docs/soroban-upgrades.md.
+   */
+  async prepareUpgradeTx(adminAddress: string, wasmHash: string) {
+    if (!/^[0-9a-fA-F]{64}$/.test(wasmHash)) {
+      throw new BadRequestException('wasmHash must be 64 hexadecimal characters');
+    }
+    const addressCheck = this.stellarService.validateAddress(adminAddress);
+    if (!addressCheck.valid) {
+      throw new BadRequestException(
+        `Invalid admin wallet address: ${addressCheck.message}`,
+      );
+    }
+
+    const server = new StellarSdk.rpc.Server(this.stellarService.rpcUrl);
+    const sourceAccount = await this.circuitBreakerService.execute(
+      this.sorobanCircuitBreakerConfig,
+      async () => server.getAccount(adminAddress),
+    );
+
+    const contract = new StellarSdk.Contract(this.CONTRACT_ID);
+    const op = contract.call(
+      'upgrade',
+      StellarSdk.xdr.ScVal.scvBytes(Buffer.from(wasmHash, 'hex')),
+    );
+
+    const tx = new StellarSdk.TransactionBuilder(sourceAccount, {
+      fee: '10000',
+      networkPassphrase: this.stellarService.networkPassphrase,
+    })
+      .addOperation(op)
+      .setTimeout(StellarSdk.TimeoutInfinite)
+      .build();
+
+    return {
+      xdr: tx.toXDR(),
+      action: 'upgrade',
+      wasmHash: wasmHash.toLowerCase(),
+      contractId: this.CONTRACT_ID,
+      network: this.stellarService.network,
+    };
+  }
+
   async prepareTokenFreezeTx(
     tokenId: number,
     adminAddress: string,

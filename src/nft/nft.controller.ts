@@ -685,6 +685,7 @@ export class NftController {
     return result;
   }
 
+  @Auth()
   @UseGuards(QueueRateLimitGuard)
   @Post('batch-mint')
   @HttpCode(HttpStatus.CREATED)
@@ -713,7 +714,22 @@ export class NftController {
     description:
       'Too many active NFT mint jobs for this user. Retry after the number of seconds in the Retry-After header.',
   })
-  async batchMint(@Body() dto: BatchMintDto): Promise<BatchMintResponseDto> {
+  async batchMint(
+    @Body() dto: BatchMintDto,
+    @Req() req: Request,
+  ): Promise<BatchMintResponseDto> {
+    // Every clip must exist and belong to the caller before anything is minted
+    // (404 for an unknown clip, 403 for someone else's clip).
+    const userId = Number((req as any).user?.id ?? 0);
+    for (const item of dto.clips ?? []) {
+      const clipId = Number(item.clipId);
+      if (!Number.isInteger(clipId)) {
+        throw new BadRequestException(
+          `clipId '${item.clipId}' must be a numeric clip ID`,
+        );
+      }
+      await this.nftMintService.validateClipOwner(clipId, userId);
+    }
     await this.nftMintService.assertMintCooldown(dto.creatorWallet);
     const result = await this.nftService.batchMintClips(dto);
     if (result.mintedCount > 0) {
