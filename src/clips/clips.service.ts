@@ -256,6 +256,7 @@ export class ClipsService {
     }
 
     if (isClipPosted(clip)) {
+      // #1440: return a 400 validation error for posted clips.
       throw new BadRequestException(POSTED_CLIP_MINT_ERROR);
     }
   }

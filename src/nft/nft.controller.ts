@@ -535,12 +535,37 @@ export class NftController {
   })
   @ApiBadRequestResponse({
     description:
-      'Invalid mint payload or collectionId, an unsupported collection, exhausted collection supply, or a clip that is already minting/minted or has already been posted to a social platform.',
-    schema: {
-      example: {
-        statusCode: 400,
-        message: 'Unsupported collectionId: unknown-collection',
-        error: 'Bad Request',
+      'Invalid mint payload or collectionId, unsupported collection, exhausted collection supply, or clip not eligible for minting.',
+    content: {
+      'application/json': {
+        schema: {
+          type: 'object',
+          properties: {
+            statusCode: { type: 'number', example: 400 },
+            message: { type: 'string', example: 'Posted clips cannot be minted.' },
+            error: { type: 'string', example: 'Bad Request' },
+            details: { type: 'string', example: 'This clip has already been posted and is no longer eligible for minting.' },
+          },
+        },
+        examples: {
+          postedClip: {
+            summary: 'Clip already posted',
+            value: {
+              statusCode: 400,
+              message: 'Posted clips cannot be minted.',
+              error: 'Bad Request',
+              details: 'This clip has already been posted and is no longer eligible for minting.',
+            },
+          },
+          invalidCollection: {
+            summary: 'Unsupported collection',
+            value: {
+              statusCode: 400,
+              message: 'Unsupported collectionId: unknown-collection',
+              error: 'Bad Request',
+            },
+          },
+        },
       },
     },
   })
