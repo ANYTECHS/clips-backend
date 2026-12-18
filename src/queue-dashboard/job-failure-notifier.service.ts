@@ -8,11 +8,17 @@ import {
 import { Job, Queue } from 'bullmq';
 import { CLIP_GENERATION_QUEUE } from '../clips/clip-generation.queue';
 import { CLIP_POSTING_QUEUE } from '../clips/clip-posting.queue';
+import { NFT_MINT_QUEUE } from '../clips/nft-mint.queue';
 import { PAYOUT_RETRY_QUEUE } from '../payouts/payout-retry.queue';
 import { MailService } from '../auth/mail.service';
 import { EMAIL_DELIVERY_QUEUE } from '../auth/email-delivery.queue';
 import { PrismaService } from '../prisma/prisma.service';
 import { SlackNotificationService } from '../queue/slack-notification.service';
+import {
+  escapeHtml,
+  safeFailureReason,
+  summarizeJobData,
+} from './job-failure-alert.util';
 
 /** Job payload fields needed to identify the affected user and render alerts. */
 interface CriticalJobData {
@@ -33,25 +39,41 @@ const ALERT_EXCLUDED_QUEUES: ReadonlySet<string> = new Set([
   EMAIL_DELIVERY_QUEUE,
 ]);
 
+/** How long a job's "already alerted" marker is kept (seconds). */
+const DEDUPE_TTL_SECONDS = 24 * 60 * 60;
+/** Upper bound for the in-memory fallback dedupe set. */
+const MAX_LOCAL_DEDUPE_ENTRIES = 1000;
+
+export type AlertChannelResult = 'sent' | 'skipped' | 'failed';
+
 /**
  * Sends email (and Slack) alerts when a critical background job permanently
  * fails — i.e. after every configured retry attempt has been exhausted
- * (Issue #1534).
+ * (Issues #1259, #1260, #1534).
  *
  * Notifications are driven by the per-queue {@link QueueEventsHost} listeners
  * declared at the bottom of this file. `QueueEvents` is required here because a
  * BullMQ `Queue` instance does not emit job lifecycle events (`failed`,
  * `completed`, ...); only a `QueueEvents` subscription sees them, including
  * jobs processed by a different worker process.
+ *
+ * Safety properties:
+ *  - Only *permanent* failures alert (intermediate retries are ignored).
+ *  - One alert per job, deduplicated across API instances via Redis
+ *    (`SET NX`), with a bounded in-memory fallback if Redis is unreachable.
+ *  - Alert queues (email delivery) are excluded to prevent notification loops,
+ *    and alert delivery never enqueues anything or re-throws.
+ *  - Alerts contain the job name, id, a redacted metadata summary and a single
+ *    line failure reason — never stack traces or credentials.
+ *
+ * Configuration: `ADMIN_ALERT_EMAIL` (or `ADMIN_EMAIL`), comma-separated;
+ * `SLACK_WEBHOOK_URL` / `SLACK_CHANNEL` (see {@link SlackNotificationService}).
  */
 @Injectable()
 export class JobFailureNotifierService {
   private readonly logger = new Logger(JobFailureNotifierService.name);
-  private readonly adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
-  private readonly slackChannel =
-    process.env.SLACK_CHANNEL || process.env.SLACK_DEFAULT_CHANNEL;
 
-  /** Guards against duplicate notifications for the same job. */
+  /** Fallback guard against duplicate notifications (bounded). */
   private readonly notifiedJobs = new Set<string>();
 
   constructor(
@@ -61,15 +83,31 @@ export class JobFailureNotifierService {
     private clipPostingQueue: Queue,
     @InjectQueue(PAYOUT_RETRY_QUEUE)
     private payoutRetryQueue: Queue,
+    @InjectQueue(NFT_MINT_QUEUE)
+    private nftMintQueue: Queue,
     private mailService: MailService,
     private prisma: PrismaService,
     private readonly slackNotificationService: SlackNotificationService,
   ) {}
 
+  private get slackChannel(): string | undefined {
+    return process.env.SLACK_CHANNEL || process.env.SLACK_DEFAULT_CHANNEL || undefined;
+  }
+
+  /** Admin recipients from `ADMIN_ALERT_EMAIL` / `ADMIN_EMAIL` (comma-separated). */
+  getAdminRecipients(): string[] {
+    const raw = process.env.ADMIN_ALERT_EMAIL || process.env.ADMIN_EMAIL || '';
+    return raw
+      .split(',')
+      .map((e) => e.trim())
+      .filter((e) => e.length > 0 && e.includes('@'));
+  }
+
   /**
    * Handle a BullMQ `failed` event relayed by a queue's `QueueEvents` listener.
    * Intermediate attempt failures are ignored; only a job that has exhausted all
-   * configured attempts triggers notifications, and each job is notified once.
+   * configured attempts (or failed unrecoverably) triggers notifications, and
+   * each job is notified once.
    */
   async handleFailed(
     queueName: string,
@@ -96,23 +134,67 @@ export class JobFailureNotifierService {
         return;
       }
 
-      const maxAttempts = job.opts?.attempts ?? 3;
-      if ((job.attemptsMade ?? 0) < maxAttempts) {
+      if (!(await this.isPermanentlyFailed(job))) {
         return;
       }
 
-      const notificationKey = `${jobType}:${job.id}`;
-      if (this.notifiedJobs.has(notificationKey)) {
+      if (!(await this.claimNotification(queue, queueName, job))) {
         return;
       }
-      this.notifiedJobs.add(notificationKey);
 
       await this.handleCriticalFailure(jobType, job);
     } catch (err) {
       this.logger.error(
-        `Failed to process failure event for ${jobType} job ${jobId}`,
-        err as Error,
+        `Failed to process failure event for ${jobType} job ${jobId}: ${(err as Error)?.message ?? err}`,
       );
+    }
+  }
+
+  /**
+   * A job is permanently failed once BullMQ has parked it in the `failed` set
+   * (retries exhausted or `UnrecoverableError`). If the state cannot be read,
+   * fall back to comparing attempts with the configured maximum.
+   */
+  private async isPermanentlyFailed(job: Job): Promise<boolean> {
+    try {
+      const state = await job.getState();
+      if (state === 'failed') return true;
+      if (state && state !== 'unknown') return false;
+    } catch {
+      // fall through to the attempts comparison
+    }
+    const maxAttempts = job.opts?.attempts ?? 3;
+    return (job.attemptsMade ?? 0) >= maxAttempts;
+  }
+
+  /**
+   * Returns true exactly once per job. Uses a Redis `SET NX EX` marker so the
+   * guarantee holds across API instances and restarts; if Redis is
+   * unavailable it falls back to a bounded in-process set.
+   */
+  private async claimNotification(
+    queue: Queue,
+    queueName: string,
+    job: Job,
+  ): Promise<boolean> {
+    const key = `job-failure-alert:${queueName}:${job.id}`;
+    try {
+      const client = await queue.client;
+      const result = await (client as unknown as {
+        set: (...args: unknown[]) => Promise<string | null>;
+      }).set(key, '1', 'EX', DEDUPE_TTL_SECONDS, 'NX');
+      return result === 'OK';
+    } catch (err) {
+      this.logger.debug(
+        `Redis dedupe unavailable for ${key}, using in-memory fallback: ${(err as Error)?.message}`,
+      );
+      if (this.notifiedJobs.has(key)) return false;
+      if (this.notifiedJobs.size >= MAX_LOCAL_DEDUPE_ENTRIES) {
+        const oldest = this.notifiedJobs.values().next().value;
+        if (oldest !== undefined) this.notifiedJobs.delete(oldest);
+      }
+      this.notifiedJobs.add(key);
+      return true;
     }
   }
 
@@ -124,6 +206,8 @@ export class JobFailureNotifierService {
         return this.clipPostingQueue;
       case PAYOUT_RETRY_QUEUE:
         return this.payoutRetryQueue;
+      case NFT_MINT_QUEUE:
+        return this.nftMintQueue;
       default:
         return undefined;
     }
@@ -133,31 +217,18 @@ export class JobFailureNotifierService {
     const jobId = job.id;
     const jobName = job.name;
     const jobData = job.data as CriticalJobData | undefined;
-    const reason = job.failedReason || 'Unknown error';
-    const stack = job.stacktrace?.join('\n') || 'No stack trace available';
+    const reason = safeFailureReason(job.failedReason);
 
+    // Log only the sanitised one-line reason; stack traces stay in the job record.
     this.logger.error(`Critical failure in ${jobType} job ${jobId}: ${reason}`);
 
-    try {
-      await Promise.all([
-        this.sendAdminNotification(
-          jobType,
-          jobName,
-          jobId,
-          jobData,
-          reason,
-          stack,
-        ),
-        this.sendSlackNotification(jobType, jobId, jobData, reason),
-      ]);
-
-      await this.sendUserNotification(jobType, jobData);
-    } catch (notificationError) {
-      this.logger.error(
-        'Failed to send failure notification',
-        notificationError,
-      );
-    }
+    // Each channel is isolated: one failing must not block the others and none
+    // may throw out of the event handler.
+    await Promise.allSettled([
+      this.sendAdminNotification(jobType, jobName, jobId, jobData, reason),
+      this.sendSlackNotification(jobType, jobName, jobId, jobData, reason),
+      this.sendUserNotification(jobType, jobData),
+    ]);
   }
 
   private async sendAdminNotification(
@@ -166,62 +237,106 @@ export class JobFailureNotifierService {
     jobId: string | undefined,
     jobData: CriticalJobData | undefined,
     reason: string,
-    stack: string,
-  ) {
+  ): Promise<AlertChannelResult> {
+    const recipients = this.getAdminRecipients();
+    if (recipients.length === 0) {
+      this.logger.warn(
+        'ADMIN_ALERT_EMAIL / ADMIN_EMAIL not set – admin failure email skipped',
+      );
+      return 'skipped';
+    }
+
     const subject = `Critical Job Failure: ${jobType}`;
     const html = `
       <h2>Job Failure Alert</h2>
-      <p><strong>Job Type:</strong> ${jobType}</p>
-      <p><strong>Job Name:</strong> ${jobName || 'Unknown'}</p>
-      <p><strong>Job ID:</strong> ${jobId || 'Unknown'}</p>
-      <p><strong>Failure Reason:</strong> ${reason}</p>
-      <p><strong>Stack:</strong></p>
-      <pre>${stack}</pre>
-      <p><strong>Job Data:</strong></p>
-      <pre>${JSON.stringify(jobData ?? {}, null, 2)}</pre>
+      <p><strong>Job Type:</strong> ${escapeHtml(jobType)}</p>
+      <p><strong>Job Name:</strong> ${escapeHtml(jobName || 'Unknown')}</p>
+      <p><strong>Job ID:</strong> ${escapeHtml(jobId || 'Unknown')}</p>
+      <p><strong>Failure Reason:</strong> ${escapeHtml(reason)}</p>
+      <p><strong>Job Metadata (sensitive fields redacted):</strong></p>
+      <pre>${escapeHtml(summarizeJobData(jobData))}</pre>
     `;
 
-    await this.mailService.sendEmail({
-      to: this.adminEmail,
-      subject,
-      html,
-    });
-
-    this.logger.log(`Admin notification sent for ${jobType} job ${jobId}`);
+    let delivered = 0;
+    for (const to of recipients) {
+      try {
+        await this.mailService.sendEmail({ to, subject, html });
+        delivered++;
+      } catch (err) {
+        this.logger.error(
+          `Failed to send admin failure email for ${jobType} job ${jobId}: ${(err as Error)?.message}`,
+        );
+      }
+    }
+    if (delivered > 0) {
+      this.logger.log(`Admin notification sent for ${jobType} job ${jobId}`);
+      return 'sent';
+    }
+    return 'failed';
   }
 
   private async sendSlackNotification(
     jobType: string,
+    jobName: string | undefined,
     jobId: string | undefined,
     jobData: CriticalJobData | undefined,
     reason: string,
-  ) {
+  ): Promise<AlertChannelResult> {
     const summary = [
       '🚨 *FINAL FAILURE*',
       `*Queue:* ${jobType}`,
-      `*Job ID:* ${jobId || 'Unknown'}`,
+      `*Job:* ${jobName || 'Unknown'} (ID ${jobId || 'Unknown'})`,
       `*Failure Reason:* ${reason}`,
     ].join('\n');
 
+    const metadata = summarizeJobData(jobData);
     const payloadBody =
       jobData && Object.keys(jobData).length > 0
-        ? `\n*Job Data:*\n\`\`\`${JSON.stringify(jobData).slice(0, 500)}\`\`\``
+        ? `\n*Job Data (redacted):*\n\`\`\`${metadata}\`\`\``
         : '';
 
     try {
-      await this.slackNotificationService.notify(
+      const sent = await this.slackNotificationService.notify(
         `${summary}${payloadBody}`,
         this.slackChannel,
       );
+      return sent ? 'sent' : 'skipped';
     } catch (err) {
       this.logger.warn(`Slack notification error: ${(err as Error).message}`);
+      return 'failed';
     }
+  }
+
+  /**
+   * Send a clearly-marked test alert through the configured channels. Used by
+   * the admin-only test endpoint; contains no job data and never enqueues work.
+   */
+  async sendTestAlert(): Promise<{
+    email: AlertChannelResult;
+    slack: AlertChannelResult;
+  }> {
+    const email = await this.sendAdminNotification(
+      'Test Alert',
+      'test-alert',
+      'test',
+      undefined,
+      'This is a test alert triggered by an administrator. No action is required.',
+    );
+    const slack = await this.sendSlackNotification(
+      'Test Alert',
+      'test-alert',
+      'test',
+      undefined,
+      'This is a test alert triggered by an administrator. No action is required.',
+    );
+    return { email, slack };
   }
 
   /**
    * Identify the affected user from the job payload and email them.
    *  - Payout jobs carry `payoutId` → resolved via the Payout's user relation.
-   *  - Clip generation / posting jobs carry `userId` → resolved directly.
+   *  - Clip generation / posting / NFT mint jobs carry `userId` → resolved directly.
+   * The user email deliberately contains no internal error details.
    */
   private async sendUserNotification(
     jobType: string,
@@ -253,9 +368,9 @@ export class JobFailureNotifierService {
       const subject = `${jobType} Failed`;
       const html = `
         <h2>We hit a snag</h2>
-        <p>Dear ${user.name || 'User'},</p>
-        <p>We were unable to complete your ${jobType.toLowerCase()} request after several attempts.</p>
-        <p><strong>Reference:</strong> ${reference}</p>
+        <p>Dear ${escapeHtml(user.name || 'User')},</p>
+        <p>We were unable to complete your ${escapeHtml(jobType.toLowerCase())} request after several attempts.</p>
+        <p><strong>Reference:</strong> ${escapeHtml(reference)}</p>
         <p>Our team has been notified and is investigating. No action is required from you right now — we will reach out with an update.</p>
         <p>If you have any questions, please contact our support team.</p>
         <p>Best regards,<br>The Team</p>
@@ -270,8 +385,7 @@ export class JobFailureNotifierService {
       this.logger.log(`User notification sent for ${jobType} (user ${userId})`);
     } catch (err) {
       this.logger.error(
-        `Failed to send user notification for ${jobType} (user ${userId})`,
-        err,
+        `Failed to send user notification for ${jobType} (user ${userId}): ${(err as Error)?.message}`,
       );
     }
   }
@@ -290,10 +404,10 @@ export class JobFailureNotifierService {
       const subject = 'Payout Processing Failed';
       const html = `
         <h2>Payout Processing Issue</h2>
-        <p>Dear ${payout.user.name || 'User'},</p>
-        <p>We encountered an issue processing your payout request (ID: ${payoutId}).</p>
-        <p><strong>Amount:</strong> ${payout.amount} ${payout.currency}</p>
-        <p><strong>Status:</strong> ${payout.status}</p>
+        <p>Dear ${escapeHtml(payout.user.name || 'User')},</p>
+        <p>We encountered an issue processing your payout request (ID: ${escapeHtml(payoutId)}).</p>
+        <p><strong>Amount:</strong> ${escapeHtml(payout.amount)} ${escapeHtml(payout.currency)}</p>
+        <p><strong>Status:</strong> ${escapeHtml(payout.status)}</p>
         <p>Our team has been notified and is working to resolve this issue. We will contact you shortly with an update.</p>
         <p>If you have any questions, please contact our support team.</p>
         <p>Best regards,<br>The Team</p>
@@ -308,8 +422,7 @@ export class JobFailureNotifierService {
       this.logger.log(`User notification sent for payout ${payoutId}`);
     } catch (err) {
       this.logger.error(
-        `Failed to send user notification for payout ${payoutId}`,
-        err,
+        `Failed to send user notification for payout ${payoutId}: ${(err as Error)?.message}`,
       );
     }
   }
@@ -357,5 +470,17 @@ export class PayoutFailureListener extends QueueEventsHost {
   @OnQueueEvent('failed')
   async onFailed({ jobId }: { jobId: string }): Promise<void> {
     await this.notifier.handleFailed(PAYOUT_RETRY_QUEUE, 'Payout', jobId);
+  }
+}
+
+@QueueEventsListener(NFT_MINT_QUEUE)
+export class NftMintFailureListener extends QueueEventsHost {
+  constructor(private readonly notifier: JobFailureNotifierService) {
+    super();
+  }
+
+  @OnQueueEvent('failed')
+  async onFailed({ jobId }: { jobId: string }): Promise<void> {
+    await this.notifier.handleFailed(NFT_MINT_QUEUE, 'NFT Mint', jobId);
   }
 }

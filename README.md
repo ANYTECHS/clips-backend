@@ -519,13 +519,18 @@ Mint a clip as an NFT on Stellar. Clips that have already been **auto-posted** (
 | ------ | ------------------- | ------------------- |
 | POST   | `/clips/:id/mint`   | Mint clip as NFT    |
 
-### Payouts — `POST /payouts/initiate-stellar`
+### Payouts — `POST /payouts/prepare`
 
-Prepare a Stellar payout transaction. Returns `400` if the payout cannot be validated or the platform balance is insufficient.
+Prepare an unsigned Stellar payout transaction. Returns `400` if the payout cannot be validated or the platform balance is insufficient, `409` if a transaction was already prepared. The response contains `stellarXdr`, `transactionId`, `destination`, `memo` (`payout-<id>`), `networkPassphrase` and `expiresAt`.
 
 | Method | Endpoint                    | Body                          | Description                       |
 | ------ | --------------------------- | ----------------------------- | --------------------------------- |
-| POST   | `/payouts/initiate-stellar` | `{ payoutId, amount }`        | Prepare Stellar payout XDR/pending |
+| POST   | `/payouts/prepare`          | `{ payoutId, amount }`        | Prepare Stellar payout XDR/pending |
+| POST   | `/payouts/initiate-stellar` | `{ payoutId, amount }`        | Legacy alias of `/payouts/prepare` |
+
+### Failed-job alerts
+
+Permanently failed jobs (clip generation, clip posting, payouts, NFT mint) trigger one email to `ADMIN_ALERT_EMAIL`/`ADMIN_EMAIL`, one message to `SLACK_WEBHOOK_URL`, and an email to the affected user. Alerts contain the job name, id, redacted metadata and a one-line reason — never stack traces or credentials. `POST /admin/queues/alerts/test` (admin only) sends a test alert.
 
 ## Project Structure
 

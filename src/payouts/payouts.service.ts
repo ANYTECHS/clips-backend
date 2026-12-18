@@ -72,6 +72,10 @@ export class PayoutsService {
     amount: number;
     transactionId: string;
     stellarXdr: string;
+    destination: string;
+    memo: string;
+    networkPassphrase: string;
+    expiresAt: string;
   }> {
     return this.payoutProcessingService.initiateStellarPayout(
       userId,
