@@ -919,6 +919,67 @@ describe('PayoutsService', () => {
       );
     });
 
+    it('prepares the transaction with a payout memo, configurable expiry and tracking fields (#1430)', async () => {
+      process.env.STELLAR_PAYOUT_TX_TIMEOUT_SECONDS = '120';
+      const destination = StellarSdk.Keypair.random().publicKey();
+      mockPrismaService.payout.findFirst
+        .mockResolvedValueOnce({
+          id: 46,
+          userId: 1,
+          amount: 100,
+          currency: 'USD',
+          method: 'stellar',
+          status: 'approved',
+          wallet: { address: destination },
+          transactionId: null,
+        })
+        .mockResolvedValueOnce(null);
+      jest.spyOn(mockStellarService as any, 'getAccountBalance').mockResolvedValue(250);
+      jest.spyOn(StellarSdk.Horizon.Server.prototype, 'loadAccount').mockResolvedValue({
+        sequenceNumber: () => '1',
+        accountId: () => mockPlatformAddress,
+      } as any);
+      jest.spyOn(StellarSdk.Operation, 'payment').mockImplementation(() => ({} as any));
+      jest.spyOn(StellarSdk.TransactionBuilder.prototype, 'addOperation').mockImplementation(function () {
+        return this;
+      });
+      const memoSpy = jest
+        .spyOn(StellarSdk.TransactionBuilder.prototype, 'addMemo')
+        .mockImplementation(function () {
+          return this;
+        });
+      const timeoutSpy = jest
+        .spyOn(StellarSdk.TransactionBuilder.prototype, 'setTimeout')
+        .mockImplementation(function () {
+          return this;
+        });
+      jest.spyOn(StellarSdk.TransactionBuilder.prototype, 'build').mockImplementation(function () {
+        return {
+          hash: () => Buffer.from('cafebabe', 'hex'),
+          toXDR: () => 'mock-xdr-memo',
+        };
+      });
+
+      const before = Date.now();
+      const result = await service.initiateStellarPayout(1, 46, 100);
+
+      expect(memoSpy).toHaveBeenCalledTimes(1);
+      expect(timeoutSpy).toHaveBeenCalledWith(120);
+      expect(result).toMatchObject({
+        id: 46,
+        status: 'pending',
+        amount: 100,
+        stellarXdr: 'mock-xdr-memo',
+        destination,
+        memo: 'payout-46',
+      });
+      expect(typeof result.networkPassphrase).toBe('string');
+      const expires = new Date(result.expiresAt).getTime();
+      expect(expires).toBeGreaterThanOrEqual(before + 120_000 - 1000);
+      expect(expires).toBeLessThanOrEqual(Date.now() + 120_000 + 1000);
+      delete process.env.STELLAR_PAYOUT_TX_TIMEOUT_SECONDS;
+    });
+
     it('should validate platform balance before building the transaction', async () => {
       mockPrismaService.payout.findFirst
         .mockResolvedValueOnce({

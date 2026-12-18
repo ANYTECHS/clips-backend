@@ -7,6 +7,7 @@ import {
   ClipGenerationFailureListener,
   ClipPostingFailureListener,
   PayoutFailureListener,
+  NftMintFailureListener,
 } from './job-failure-notifier.service';
 import { SlackNotificationService } from '../queue/slack-notification.service';
 import { CLIP_GENERATION_QUEUE } from '../clips/clip-generation.queue';
@@ -39,6 +40,7 @@ import { PrismaModule } from '../prisma/prisma.module';
     ClipGenerationFailureListener,
     ClipPostingFailureListener,
     PayoutFailureListener,
+    NftMintFailureListener,
   ],
   exports: [QueueDashboardService],
 })

@@ -149,6 +149,31 @@ export class StellarPayoutInitiationResponseDto {
   stellarXdr: string;
 
   @ApiProperty({
+    example: 'GDESTINATIONWALLETADDRESS5STELLARPUBLICKEY',
+    description: 'Destination Stellar address (the payout wallet) the payment is sent to',
+  })
+  destination: string;
+
+  @ApiProperty({
+    example: 'payout-1',
+    description: 'Text memo embedded in the transaction to link it to the payout record',
+  })
+  memo: string;
+
+  @ApiProperty({
+    example: 'Test SDF Network ; September 2015',
+    description: 'Network passphrase the transaction was built for; sign against this network',
+  })
+  networkPassphrase: string;
+
+  @ApiProperty({
+    example: '2026-07-27T12:05:00.000Z',
+    description:
+      'ISO timestamp after which the transaction is no longer valid and must be prepared again',
+  })
+  expiresAt: string;
+
+  @ApiProperty({
     example: 'pending',
     enum: ['pending'],
     description:

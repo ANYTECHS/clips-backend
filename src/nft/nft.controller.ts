@@ -947,10 +947,11 @@ export class NftController {
   @ApiBody({ type: ConfirmMintDto })
   @ApiResponse({
     status: 200,
-    description: 'Mint confirmed; clip mint fields updated',
+    description:
+      'Mint confirmed; clip mint tracking fields updated. Idempotent: repeating the call for an already-confirmed mint with the same token returns the stored record.',
   })
   @ApiBadRequestResponse({
-    description: 'Clip already minted or invalid request',
+    description: 'Clip already minted with a different token, or invalid request',
   })
   @ApiUnauthorizedResponse({
     description: 'Unauthorized — Bearer JWT required',
@@ -958,7 +959,7 @@ export class NftController {
   @ApiNotFoundResponse({ description: 'Clip not found' })
   @ApiConflictResponse({
     description:
-      'Mint transaction is not confirmed on-chain, or the token owner differs from the wallet used to prepare the mint',
+      'Mint transaction is not confirmed on-chain, the token owner differs from the wallet used to prepare the mint, or the token / transaction hash is already linked to another clip',
   })
   async confirmMint(@Body() dto: ConfirmMintDto, @Req() req: Request) {
     const userId = Number((req as any).user?.id ?? 0);
@@ -975,6 +976,7 @@ export class NftController {
       dto.clipId,
       dto.mintAddress,
       onChainOwnerAddress,
+      dto.txHash,
     );
   }
 

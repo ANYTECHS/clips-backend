@@ -60,6 +60,24 @@ export class ClipEntity {
   })
   mintAddress: string | null;
 
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    example: 'a'.repeat(64),
+    description: 'Soroban transaction hash of the confirmed mint (unique per clip)',
+  })
+  mintTxHash?: string | null;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    example: 'CCLIPCONTRACT123456789',
+    description: 'Soroban NFT contract the token was minted on',
+  })
+  mintContractId?: string | null;
+
   @ApiPropertyOptional()
   mintedAt: Date | null;
 

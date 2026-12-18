@@ -345,20 +345,50 @@ export class NftMintService {
     });
   }
 
+  /**
+   * Record a confirmed on-chain mint on the clip (#1431).
+   *
+   * Idempotent and duplicate-safe:
+   *  - repeating the call for a clip already confirmed with the same token
+   *    returns the stored record instead of failing, so client/webhook retries
+   *    are harmless;
+   *  - a clip already minted with a *different* token is rejected;
+   *  - the write is a conditional update (`mintAddress IS NULL` and not yet
+   *    `minted`), so two concurrent confirmations cannot both win;
+   *  - `mintAddress` and `mintTxHash` are unique, so the same token or
+   *    transaction can never be attached to two clips.
+   */
   async confirmMint(
     clipId: number,
     mintAddress: string,
     onChainOwnerAddress: string,
+    txHash?: string,
   ): Promise<{
     clipId: number;
     mintAddress: string;
     mintedAt: Date;
     nftStatus: string;
+    mintTxHash?: string | null;
+    mintContractId?: string | null;
   }> {
     const clip = await this.prisma.clip.findUnique({ where: { id: clipId } });
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
-    if (clip.mintAddress || clip.nftStatus === 'minted')
+    if (clip.mintAddress || clip.nftStatus === 'minted') {
+      const sameToken = clip.mintAddress === mintAddress;
+      const sameTx = !txHash || !clip.mintTxHash || clip.mintTxHash === txHash;
+      if (sameToken && sameTx) {
+        // Idempotent replay of an already-recorded confirmation.
+        return {
+          clipId,
+          mintAddress,
+          mintedAt: clip.mintedAt ?? new Date(),
+          nftStatus: 'minted',
+          mintTxHash: clip.mintTxHash ?? null,
+          mintContractId: clip.mintContractId ?? null,
+        };
+      }
       throw new BadRequestException(`Clip ${clipId} already minted`);
+    }
     if (
       !clip.mintWalletAddress ||
       clip.mintWalletAddress !== onChainOwnerAddress
@@ -367,18 +397,49 @@ export class NftMintService {
         `On-chain owner does not match the wallet used to prepare clip ${clipId} mint`,
       );
     }
+
     const mintedAt = new Date();
-    await this.prisma.clip.update({
-      where: { id: clipId },
-      data: { mintAddress, mintedAt, nftStatus: 'minted' },
-    });
+    const mintContractId = process.env.SOROBAN_NFT_CONTRACT_ID || null;
+    try {
+      await this.prisma.clip.update({
+        where: { id: clipId, mintAddress: null, nftStatus: { not: 'minted' } },
+        data: {
+          mintAddress,
+          mintedAt,
+          nftStatus: 'minted',
+          ...(txHash ? { mintTxHash: txHash } : {}),
+          ...(mintContractId ? { mintContractId } : {}),
+        },
+      });
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === 'P2025') {
+        throw new ConflictException(
+          `Clip ${clipId} was already confirmed by a concurrent request`,
+        );
+      }
+      if (code === 'P2002') {
+        throw new ConflictException(
+          'This token or transaction hash is already linked to another clip',
+        );
+      }
+      throw err;
+    }
     if (clip.mintWalletAddress) {
       await this.recordSuccessfulMint(clip.mintWalletAddress);
     }
     this.logger.log(
-      `Clip ${clipId} confirmed as minted — token: ${mintAddress}`,
+      `Clip ${clipId} confirmed as minted — token: ${mintAddress}` +
+        (txHash ? `, tx: ${txHash}` : ''),
     );
-    return { clipId, mintAddress, mintedAt, nftStatus: 'minted' };
+    return {
+      clipId,
+      mintAddress,
+      mintedAt,
+      nftStatus: 'minted',
+      mintTxHash: txHash ?? null,
+      mintContractId,
+    };
   }
 
   async prepareBurnTx(
