@@ -95,10 +95,17 @@ export class WalletManagementService {
       );
     }
 
-    await this.prisma.wallet.update({
-      where: { id: walletId },
-      data: { deletedAt: new Date(), updatedAt: new Date() },
+    // Conditional update scoped to the owner and to still-connected wallets so
+    // concurrent disconnect requests cannot both succeed (Issue #1429).
+    const now = new Date();
+    const { count } = await this.prisma.wallet.updateMany({
+      where: { id: walletId, userId, deletedAt: null },
+      data: { deletedAt: now, updatedAt: now },
     });
+
+    if (count === 0) {
+      throw new ConflictException('Wallet is already disconnected');
+    }
 
     return {
       message: 'Wallet disconnected successfully',
