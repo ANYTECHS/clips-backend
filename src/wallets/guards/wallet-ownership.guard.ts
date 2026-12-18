@@ -3,6 +3,7 @@ import {
   CanActivate,
   ExecutionContext,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -23,8 +24,14 @@ export class WalletOwnershipGuard implements CanActivate {
       return true;
     }
 
+    // Guards run before pipes, so reject malformed IDs here instead of
+    // passing NaN to Prisma (Issue #1429).
+    if (!/^[1-9]\d*$/.test(String(walletId))) {
+      throw new BadRequestException('Wallet ID must be a positive integer');
+    }
+
     const wallet = await this.prisma.wallet.findUnique({
-      where: { id: parseInt(walletId, 10) },
+      where: { id: Number(walletId) },
     });
 
     if (!wallet || wallet.userId !== userId) {

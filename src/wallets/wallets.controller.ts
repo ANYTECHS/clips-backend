@@ -26,6 +26,8 @@ import {
   ApiConflictResponse,
   ApiOkResponse,
   ApiBody,
+  ApiForbiddenResponse,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { API_ERROR_SCHEMA } from '../common/dtos';
 import { Throttle } from '@nestjs/throttler';
@@ -176,29 +178,54 @@ export class WalletsController {
 
   @Delete(':id')
   @Throttle({ walletDisconnect: { limit: 10, ttl: 60000 } })
+  @UseGuards(WalletOwnershipGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Disconnect wallet',
     description:
-      'Soft-deletes the wallet (sets deletedAt). Blocked if pending payouts or active NFTs still depend on the wallet.',
+      'Disconnects a wallet owned by the authenticated user by soft-deleting it (sets `deletedAt`). ' +
+      'Requires a Bearer JWT in the `Authorization` header. ' +
+      'Ownership is verified before any change: wallets that do not exist or belong to another user return 404. ' +
+      'The request is rejected with 409 if the wallet is already disconnected, has payouts that are still ' +
+      'pending/approved/processing, or if NFTs are still minting or minted on the account. ' +
+      'Rate limited to 10 requests per minute.',
   })
-  @ApiParam({ name: 'id', description: 'Wallet ID', type: 'number' })
+  @ApiParam({
+    name: 'id',
+    description: 'ID of the wallet to disconnect (positive integer)',
+    type: 'number',
+    example: 1,
+  })
   @ApiOkResponse({
     description: 'Wallet disconnected successfully',
     type: WalletDisconnectResponseDto,
   })
   @ApiBadRequestResponse({
-    description: 'Cannot disconnect - pending payouts or active NFTs exist',
+    description: 'Wallet ID is not a positive integer',
+    schema: API_ERROR_SCHEMA,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing or invalid Bearer token',
+    schema: API_ERROR_SCHEMA,
+  })
+  @ApiForbiddenResponse({
+    description: 'Authenticated user is not allowed to access this wallet',
+    schema: API_ERROR_SCHEMA,
+  })
+  @ApiNotFoundResponse({
+    description: 'Wallet not found or belongs to another user',
+    schema: API_ERROR_SCHEMA,
   })
   @ApiConflictResponse({
     description:
       'Wallet is already disconnected, has pending payouts, or has active NFTs',
+    schema: API_ERROR_SCHEMA,
   })
-  @ApiUnauthorizedResponse({ description: 'Unauthorized' })
-  @ApiNotFoundResponse({
-    description: 'Wallet not found or belongs to another user',
+  @ApiTooManyRequestsResponse({
+    description: 'Too many disconnect requests — limit is 10 per minute',
+    schema: API_ERROR_SCHEMA,
   })
-  @UseGuards(WalletOwnershipGuard)
-  @HttpCode(HttpStatus.OK)
   async disconnect(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: AuthRequest,
