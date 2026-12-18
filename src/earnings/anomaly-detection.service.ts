@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConfigService } from '../config/config.service';
 import { AnomalySeverity, AnomalyStatus } from './earning-anomaly.entity';
+import { clipOwnerInclude, userEarningsWhereFor } from '../prisma/query-helpers';
 
 interface BaselineResult {
   avgAmount: number;
@@ -37,7 +38,7 @@ export class AnomalyDetectionService {
       },
       include: {
         clip: {
-          include: { video: { select: { userId: true } } },
+          include: clipOwnerInclude,
         },
       },
     });
@@ -70,12 +71,10 @@ export class AnomalyDetectionService {
     const cutoff = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000);
 
     const earnings = await this.prisma.earning.findMany({
-      where: {
-        clip: { video: { userId } },
-        deletedAt: null,
+      where: userEarningsWhereFor(userId, {
         isAnomaly: false,
         createdAt: { gte: cutoff },
-      },
+      }),
       select: { amount: true },
     });
 

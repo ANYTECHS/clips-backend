@@ -2,6 +2,22 @@
 
 exports[`API response snapshots (#1024) Clips list matches ClipResponseDto / Swagger list item shape 1`] = `
 {
+  "data": [
+    {
+      "clipUrl": "https://res.cloudinary.com/demo/video/upload/v1/clip.mp4",
+      "createdAt": "2026-07-27T12:00:00.000Z",
+      "id": 42,
+      "mintAddress": null,
+      "mintedAt": null,
+      "nftStatus": "none",
+      "royaltyBps": 1000,
+      "selected": false,
+      "thumbnail": "https://res.cloudinary.com/demo/image/upload/v1/thumb.jpg",
+      "updatedAt": "2026-07-27T12:05:00.000Z",
+      "videoId": 7,
+      "viralityScore": 88,
+    },
+  ],
   "hasNextPage": false,
   "hasPrevPage": false,
   "items": [
@@ -21,6 +37,12 @@ exports[`API response snapshots (#1024) Clips list matches ClipResponseDto / Swa
     },
   ],
   "limit": 20,
+  "meta": {
+    "limit": 20,
+    "page": 1,
+    "total": 1,
+    "totalPages": 1,
+  },
   "page": 1,
   "total": 1,
   "totalPages": 1,

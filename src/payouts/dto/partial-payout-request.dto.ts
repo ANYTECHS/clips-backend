@@ -1,4 +1,5 @@
-import { IsNumber, IsPositive, IsOptional, IsString, Min } from 'class-validator';
+import { IsNumber, IsPositive, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class PartialPayoutRequestDto {
@@ -8,8 +9,9 @@ export class PartialPayoutRequestDto {
     type: 'number',
     minimum: 0.01,
   })
-  @IsNumber()
-  @IsPositive()
+  @Type(() => Number)
+  @IsNumber({}, { message: 'amount must be a valid number' })
+  @IsPositive({ message: 'amount must be a positive number' })
   @Min(0.01, { message: 'Minimum payout amount is $0.01' })
   amount: number;
 
@@ -19,7 +21,7 @@ export class PartialPayoutRequestDto {
     type: 'number',
   })
   @IsOptional()
-  @IsNumber()
+  @IsNumber({}, { message: 'payoutMethodId must be a number' })
   payoutMethodId?: number;
 
   @ApiPropertyOptional({
@@ -28,7 +30,7 @@ export class PartialPayoutRequestDto {
     type: 'number',
   })
   @IsOptional()
-  @IsNumber()
+  @IsNumber({}, { message: 'walletId must be a number' })
   walletId?: number;
 
   @ApiPropertyOptional({
@@ -37,6 +39,7 @@ export class PartialPayoutRequestDto {
     type: 'string',
   })
   @IsOptional()
-  @IsString()
+  @IsString({ message: 'reason must be a string' })
+  @MaxLength(500, { message: 'reason must not exceed 500 characters' })
   reason?: string;
 }

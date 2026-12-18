@@ -7,15 +7,21 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { StellarService } from '../stellar/stellar.service';
 import { PayoutReceiptService } from './payout-receipt.service';
-import { EarningsService } from '../earnings/earnings.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { FeeService } from './fee.service';
 import { PayoutApprovalService } from './payout-approval.service';
 import { PayoutLimitsService } from './payout-limits.service';
 import { MailService } from '../auth/mail.service';
 import { PaginatedResponseDto } from '../common/dtos/api-response.dto';
-import { paginateQuery, payoutDetailSelect } from '../prisma/query-helpers';
+import {
+  activePayoutMethodWhere,
+  activeWalletWhere,
+  paginateQuery,
+  payoutDetailSelect,
+  userEarningsWhere,
+  userPayoutWhere,
+} from '../prisma/query-helpers';
 
 import {
   ADMIN_PENDING_PAYOUT_STATUSES,
@@ -44,8 +50,7 @@ export class PayoutsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly earningsService: EarningsService,
-    private readonly stellarService: StellarService,
+    private readonly earningsAggregationService: EarningsAggregationService,
     private readonly payoutReceiptService: PayoutReceiptService,
     private readonly feeService: FeeService,
     private readonly payoutApprovalService: PayoutApprovalService,
@@ -55,32 +60,6 @@ export class PayoutsService {
     private readonly stellarPayoutVerification: StellarPayoutVerificationService,
     private readonly mailService: MailService,
   ) {}
-
-  private async assertMinimumPayout(
-    amount: number,
-    currency?: string,
-  ): Promise<void> {
-    await this.payoutValidationService.assertMinimumPayout(amount, currency);
-  }
-
-  private async toUsdEquivalent(
-    amount: number,
-    currency: string,
-  ): Promise<number> {
-    return this.payoutValidationService['toUsdEquivalent'](amount, currency);
-  }
-
-  private assertPayoutLimits(amount: number, currency: string): void {
-    this.payoutValidationService.assertPayoutLimits(amount, currency);
-  }
-
-  private getPlatformWalletAddress(): string {
-    return (
-      process.env.STELLAR_WALLET_ADDRESS ||
-      process.env.PLATFORM_WALLET_ADDRESS ||
-      ''
-    );
-  }
 
   async initiateStellarPayout(
     userId: number,
@@ -117,7 +96,7 @@ export class PayoutsService {
 
     const payout = await this.prisma.$transaction(async (tx) => {
       const totalEarnings = await tx.earning.aggregate({
-        where: { clip: { video: { userId } }, deletedAt: null },
+        where: userEarningsWhere(userId),
         _sum: { amount: true },
       });
 
@@ -208,7 +187,8 @@ export class PayoutsService {
     await this.payoutValidationService.assertMinimumPayout(amount, normalizedCurrency);
     this.payoutValidationService.assertPayoutLimits(amount, normalizedCurrency);
 
-    const earningsSummary = await this.earningsService.getUserTotalEarnings(userId);
+    const earningsSummary =
+      await this.earningsAggregationService.getUserEarningsSummary(userId);
     this.payoutValidationService.assertSufficientBalance(
       amount,
       earningsSummary.availableBalance,
@@ -318,7 +298,7 @@ export class PayoutsService {
   ): Promise<{ walletId: number | null; payoutMethodId: number | null }> {
     if (method === 'stellar') {
       const wallet = await tx.wallet.findFirst({
-        where: { userId, chain: 'stellar', deletedAt: null },
+        where: activeWalletWhere(userId, { chain: 'stellar' }),
       });
 
       if (!wallet) {
@@ -330,7 +310,7 @@ export class PayoutsService {
     }
 
     const payoutMethod = await tx.payoutMethod.findFirst({
-      where: { userId, isDefault: true, deletedAt: null },
+      where: activePayoutMethodWhere(userId, { isDefault: true }),
     });
 
     if (!payoutMethod) {
@@ -352,13 +332,10 @@ export class PayoutsService {
     // pagination and used an unexpanded status filter; both are fixed here
     // while keeping the PaginatedResponseDto contract unchanged.
     const filterStatus = this.parseStatusFilter(status);
-    const where = {
+    const where = userPayoutWhere(
       userId,
-      deletedAt: null,
-      ...(filterStatus
-        ? { status: { in: expandStatusFilter(filterStatus) } }
-        : {}),
-    };
+      filterStatus ? { status: { in: expandStatusFilter(filterStatus) } } : {},
+    );
 
     const result = await paginateQuery(
       ({ skip, take }) =>
@@ -385,7 +362,7 @@ export class PayoutsService {
 
   async getPayoutById(userId: number, payoutId: number): Promise<any> {
     const payout = await this.prisma.payout.findFirst({
-      where: { id: payoutId, userId, deletedAt: null },
+      where: userPayoutWhere(userId, { id: payoutId }),
       select: {
         id: true,
         amount: true,
@@ -444,7 +421,7 @@ export class PayoutsService {
     };
   }> {
     const payout = await this.prisma.payout.findFirst({
-      where: { id: payoutId, userId, deletedAt: null },
+      where: userPayoutWhere(userId, { id: payoutId }),
       select: {
         id: true,
         status: true,
@@ -737,7 +714,7 @@ export class PayoutsService {
 
   async cancelPayout(userId: number, payoutId: number): Promise<{ id: number; status: string }> {
     const payout = await this.prisma.payout.findFirst({
-      where: { id: payoutId, userId, deletedAt: null },
+      where: userPayoutWhere(userId, { id: payoutId }),
     });
 
     if (!payout) {
@@ -765,7 +742,7 @@ export class PayoutsService {
 
   async getPayoutReceiptPdf(userId: number, payoutId: number): Promise<Buffer> {
     const payout = await this.prisma.payout.findFirst({
-      where: { id: payoutId, userId, deletedAt: null },
+      where: userPayoutWhere(userId, { id: payoutId }),
       include: {
         wallet: { select: { address: true } },
         user: { select: { email: true } },
@@ -810,7 +787,7 @@ export class PayoutsService {
 
   async getReceiptMetadata(userId: number, payoutId: number) {
     const payout = await this.prisma.payout.findFirst({
-      where: { id: payoutId, userId, deletedAt: null },
+      where: userPayoutWhere(userId, { id: payoutId }),
     });
 
     if (!payout) {

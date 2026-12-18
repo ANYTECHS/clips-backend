@@ -3,7 +3,8 @@ import { IsString, IsNotEmpty, IsOptional } from 'class-validator';
 
 export class ClaimRoyaltiesDto {
   @ApiProperty({
-    description: 'Stellar wallet address of the royalty recipient (must own the royalty rights)',
+    description:
+      'Stellar wallet address of the royalty recipient (must own the royalty rights)',
     example: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
   })
   @IsString()
@@ -26,7 +27,8 @@ export class ClaimRoyaltiesResponseDto {
 
   @ApiProperty({
     example: '5000000',
-    description: 'Unsigned Soroban transaction XDR for the frontend to sign and submit',
+    description:
+      'Unsigned Soroban transaction XDR for the frontend to sign and submit',
   })
   xdr: string;
 
@@ -37,10 +39,11 @@ export class ClaimRoyaltiesResponseDto {
   recipient: string;
 
   @ApiProperty({
-    example: 5000000,
-    description: 'Claimable balance in stroops',
+    example: '5000000',
+    description:
+      'Exact claimable balance in stroops as a decimal string (avoids integer precision loss)',
   })
-  claimableBalance: number;
+  claimableBalance: string;
 
   @ApiProperty({
     example: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEU4',

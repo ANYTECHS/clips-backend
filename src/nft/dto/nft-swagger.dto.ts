@@ -192,6 +192,12 @@ export class NftMintResponseDto {
 
 export class NftPrepareMintResponseDto {
   @ApiProperty({
+    description: 'Whether this token is non-transferable (soulbound)',
+    example: false,
+  })
+  isSoulbound: boolean;
+
+  @ApiProperty({
     description: 'NFT collection slug associated with this token',
     example: 'viral-clips',
   })

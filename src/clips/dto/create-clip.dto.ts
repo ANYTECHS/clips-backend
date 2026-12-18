@@ -17,8 +17,8 @@ import {
 } from '../../common/validators/decorators';
 import { JobPriorityLevel } from '../../queue/job-priority';
 
-/** Default creator royalty: 1000 BPS = 10% */
-export const DEFAULT_CLIP_ROYALTY_BPS = 1000;
+/** Default creator royalty: 1000 BPS = 10%. Configurable via DEFAULT_ROYALTY_BPS. */
+export const DEFAULT_CLIP_ROYALTY_BPS = parseInt(process.env.DEFAULT_ROYALTY_BPS ?? '1000', 10);
 
 export class CreateClipDto {
   @ApiProperty({

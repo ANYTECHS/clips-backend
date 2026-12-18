@@ -6,7 +6,8 @@
  * @see https://github.com/ANYTECHS/clips-backend/issues/681
  */
 
-import { Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 
 export interface BlacklistEntry {
   clipId: string;
@@ -23,13 +24,17 @@ export interface BlacklistAction {
   timestamp: string;
 }
 
+@Injectable()
 export class BlacklistService {
   private readonly logger = new Logger(BlacklistService.name);
   private blacklistedClips: Map<string, BlacklistEntry> = new Map();
   private adminAddresses: Set<string> = new Set();
 
-  constructor(initialAdmins: string[] = []) {
-    for (const admin of initialAdmins) {
+  constructor(
+    @Optional() initialAdmins: string[] = [],
+    @Optional() private readonly eventEmitter?: EventEmitter2,
+  ) {
+    for (const admin of initialAdmins ?? []) {
       this.adminAddresses.add(admin);
     }
   }
@@ -55,6 +60,14 @@ export class BlacklistService {
    */
   isAdmin(address: string): boolean {
     return this.adminAddresses.has(address);
+  }
+
+  /**
+   * Blacklist a clip ID. Only callable by admin.
+   * Emits Blacklist event on success.
+   */
+  blacklist_clip(clipId: string, reason: string, adminAddress: string): BlacklistEntry {
+    return this.blacklistClip(clipId, reason, adminAddress);
   }
 
   /**
@@ -148,8 +161,10 @@ export class BlacklistService {
     this.logger.log(
       `BlacklistEvent: ${eventName} clipId=${String(data.clipId ?? '')} reason=${String(data.reason ?? '')}`,
     );
-    // In production, this would emit a proper event for:
-    // - POST /admin/nfts/blacklist
-    // - Admin audit logging
+    this.eventEmitter?.emit(eventName, {
+      ...data,
+      event: eventName,
+      emittedAt: new Date().toISOString(),
+    });
   }
 }

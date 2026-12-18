@@ -2,8 +2,10 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
+  Query,
   HttpCode,
   HttpStatus,
   BadRequestException,
@@ -23,6 +25,7 @@ import {
   NftOwnerResponseDto,
   NftBalanceResponseDto,
   NftTokenUriResponseDto,
+  TokensOfOwnerResponseDto,
 } from './dto/nft-owner.dto';
 import {
   RoyaltyConfigResponseDto,
@@ -35,6 +38,7 @@ import {
   StoreClipMetadataDto,
   ClipMetadataDto,
 } from './dto/nft-clip-metadata.dto';
+import { UpdateTokenUriDto } from './dto/update-token-uri.dto';
 
 /**
  * Standard NFT query endpoints (Issue #1285: Soroban NFT Enhancement).
@@ -109,6 +113,40 @@ export class NftStandardQueriesController {
   }
 
   /**
+   * Return token IDs owned by a wallet (Issue #1471).
+   * Read-only, paginated, with a hard limit of 100 results per page.
+   */
+  @Get('wallets/:address/tokens')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List token IDs owned by a wallet (tokens_of_owner)',
+    description:
+      'Queries the Soroban `tokens_of_owner` view function for efficient profile ' +
+      'and gallery ownership lookups. Results are capped at 100 per page and ' +
+      'pagination is exposed through limit/offset and nextOffset.',
+  })
+  @ApiParam({
+    name: 'address',
+    description: 'Stellar wallet address',
+    example: 'GBKRDQ5EOPBJQFTBKYZX4AYJVHGCQGXD7UPFMZUWBNYH3FQNVGPG3ZVY',
+  })
+  @ApiOkResponse({
+    description: 'Paginated token IDs owned by the wallet',
+    type: TokensOfOwnerResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Invalid wallet address or pagination values' })
+  async getTokensOfOwner(
+    @Param('address') walletAddress: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ): Promise<TokensOfOwnerResponseDto> {
+    return this.queriesService.tokensOfOwner(walletAddress, {
+      limit: limit === undefined ? undefined : Number(limit),
+      offset: offset === undefined ? undefined : Number(offset),
+    });
+  }
+
+  /**
    * ERC721-like token_uri() view function.
    * Returns the metadata URI for a specific NFT.
    * Read-only, no authentication required.
@@ -135,6 +173,35 @@ export class NftStandardQueriesController {
   @ApiBadRequestResponse({ description: 'Invalid token ID format' })
   async getTokenUri(@Param('id') tokenId: string): Promise<NftTokenUriResponseDto> {
     return this.queriesService.tokenUri(tokenId);
+  }
+
+  /**
+   * Set a custom token URI for a specific NFT/clip.
+   * Allows each NFT to have its own metadata URI (e.g. IPFS per clip).
+   */
+  @Patch(':id/uri')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Set custom token URI for an NFT',
+    description:
+      'Stores a custom metadata URI for a specific token/clip so each NFT can resolve its own IPFS metadata.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Token ID (numeric)',
+    example: '12345',
+  })
+  @ApiBody({ type: UpdateTokenUriDto })
+  @ApiOkResponse({
+    description: 'Token URI updated',
+    type: NftTokenUriResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Invalid token ID or URI' })
+  async setTokenUri(
+    @Param('id') tokenId: string,
+    @Body() dto: UpdateTokenUriDto,
+  ): Promise<NftTokenUriResponseDto> {
+    return this.queriesService.setTokenUri(tokenId, dto.uri);
   }
 
   /**

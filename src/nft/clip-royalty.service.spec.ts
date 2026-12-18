@@ -41,7 +41,8 @@ describe('ClipRoyaltyService', () => {
   describe('setRoyalty', () => {
     it('should set royalty with valid parameters', async () => {
       const clipId = 1;
-      const recipientAddress = 'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
+      const recipientAddress =
+        'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
       const basisPoints = 1000;
 
       mockPrismaService.clip.findUnique.mockResolvedValue({ id: clipId });
@@ -67,7 +68,8 @@ describe('ClipRoyaltyService', () => {
 
     it('should reject BPS > 1500 (15%)', async () => {
       const clipId = 1;
-      const recipientAddress = 'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
+      const recipientAddress =
+        'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
       const basisPoints = 1501;
 
       mockPrismaService.clip.findUnique.mockResolvedValue({ id: clipId });
@@ -91,7 +93,8 @@ describe('ClipRoyaltyService', () => {
 
     it('should reject if clip does not exist', async () => {
       const clipId = 999;
-      const recipientAddress = 'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
+      const recipientAddress =
+        'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
       const basisPoints = 1000;
 
       mockPrismaService.clip.findUnique.mockResolvedValue(null);
@@ -103,7 +106,8 @@ describe('ClipRoyaltyService', () => {
 
     it('should accept platform fee BPS', async () => {
       const clipId = 1;
-      const recipientAddress = 'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
+      const recipientAddress =
+        'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
       const basisPoints = 1000;
       const platformFeeBps = 500;
 
@@ -133,7 +137,8 @@ describe('ClipRoyaltyService', () => {
       const clipId = 1;
       const mockRoyalty = {
         clipId,
-        recipientAddress: 'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456',
+        recipientAddress:
+          'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456',
         basisPoints: 1000,
         platformFeeBps: 500,
         createdAt: new Date(),
@@ -202,14 +207,13 @@ describe('ClipRoyaltyService', () => {
       ).toThrow(BadRequestException);
     });
 
-    it('should use BigInt to prevent precision loss', () => {
-      const salePrice = 9007199254740992; // Number.MAX_SAFE_INTEGER
+    it('rejects a sale price above the safe integer range', () => {
+      const salePrice = Number.MAX_SAFE_INTEGER + 1;
       const basisPoints = 1000;
 
-      // Should not throw due to precision loss
       expect(() =>
         service.calculateRoyaltyAmount(salePrice, basisPoints),
-      ).not.toThrow();
+      ).toThrow(BadRequestException);
     });
   });
 
@@ -239,10 +243,10 @@ describe('ClipRoyaltyService', () => {
     });
   });
 
-
   describe('getRoyaltiesForRecipient', () => {
     it('should retrieve all royalties for a recipient', async () => {
-      const address = 'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
+      const address =
+        'GBVP7D2V6DWXYZ1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
       const mockRoyalties = [
         {
           clipId: 1,

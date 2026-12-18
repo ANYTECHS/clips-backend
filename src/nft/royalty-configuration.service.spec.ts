@@ -174,21 +174,16 @@ describe('RoyaltyConfigurationService', () => {
       expect(service.calculateRoyalty(10_000, 1)).toBe(1);
     });
 
-    it('throws BadRequestException when computed royalty would exceed Number.MAX_SAFE_INTEGER', () => {
-      // salePrice = Number.MAX_SAFE_INTEGER (9_007_199_254_740_991),
-      // royaltyBps = 1500 → product = 1.35 × 10^19 >> Number.MAX_SAFE_INTEGER (9 × 10^15)
-      // checkedRoyaltyAmount must reject this rather than silently corrupt it.
-      expect(() =>
-        service.calculateRoyalty(Number.MAX_SAFE_INTEGER, 1500),
-      ).toThrow(BadRequestException);
+    it('calculates the largest safe sale price without precision loss', () => {
+      const maxSalePrice = Number.MAX_SAFE_INTEGER;
+      const expected = Number((BigInt(maxSalePrice) * 1500n) / 10_000n);
+
+      expect(service.calculateRoyalty(maxSalePrice, 1500)).toBe(expected);
     });
 
-    it('throws BadRequestException for salePrice just above the safe threshold', () => {
-      // 10^16 * 1500 / 10_000 = 1.5 × 10^15 which IS safe; increase bps to push result over.
-      // Number.MAX_SAFE_INTEGER / 10_000 ≈ 900_719_925_474 -> use salePrice slightly above
-      const highPrice = Math.floor(Number.MAX_SAFE_INTEGER / 1500) + 1; // result would overflow
+    it('rejects a sale price above the safe integer range', () => {
       expect(() =>
-        service.calculateRoyalty(highPrice, 1500),
+        service.calculateRoyalty(Number.MAX_SAFE_INTEGER + 1, 1500),
       ).toThrow(BadRequestException);
     });
   });
