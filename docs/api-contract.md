@@ -107,7 +107,36 @@ Use `POST /auth/refresh` with the refresh token to obtain a new access token wit
 
 ---
 
-## Common Error Responses
+## Request & Response Structures
+
+### Request bodies
+
+- `POST`/`PATCH` endpoints accept JSON bodies (`Content-Type: application/json`).
+- Request field names and types are documented per-endpoint below.
+- Validation is enforced server-side; invalid fields return a `400`/`422` error response.
+
+### Standard success response
+
+Endpoints return a JSON payload representing the requested resource or action result.
+Common shapes used by the API:
+
+- **Resource/object response**: a JSON object (e.g. a clip, wallet, or auth payload).
+- **List response**: a paginated envelope with `data` and `meta`.
+- **Action response**: a small JSON object confirming the action (e.g. `{ "message": "..." }`).
+
+```json
+{
+  "data": [ /* items */ ],
+  "meta": {
+    "total": 47,
+    "page": 1,
+    "limit": 20,
+    "totalPages": 3
+  }
+}
+```
+
+### Standard error response
 
 All error responses follow this schema:
 
@@ -118,6 +147,18 @@ All error responses follow this schema:
   "error": "Bad Request"
 }
 ```
+
+Validation errors may also include field-level details:
+
+```json
+{
+  "statusCode": 400,
+  "message": ["email must be an email", "password must be longer than 8 characters"],
+  "error": "Bad Request"
+}
+```
+
+## Common Error Responses
 
 | HTTP Status | Meaning |
 |---|---|

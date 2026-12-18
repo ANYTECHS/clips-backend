@@ -160,7 +160,17 @@ export class NftStandardQueriesService {
       throw new BadRequestException(`Invalid token ID: ${tokenId}`);
     }
 
-    // Try to query from contract first
+    // Prefer explicitly configured per-token URI (custom URI per clip).
+    const customUri = this.nftMetadataUris.get(tokenId);
+    if (customUri) {
+      return {
+        tokenId,
+        uri: customUri,
+        contentType: 'json',
+      };
+    }
+
+    // Try to query from contract when no custom URI is configured.
     try {
       const uri = await this.queryContractTokenUri(tokenId);
       if (uri) {
@@ -174,13 +184,35 @@ export class NftStandardQueriesService {
       this.logger.warn(`Failed to query contract token URI for ${tokenId}: ${err}`);
     }
 
-    // Fall back to in-memory store or default
-    const uri =
-      this.nftMetadataUris.get(tokenId) || `https://clips.cash/metadata/${tokenId}`;
+    // Fall back to default
+    const uri = `https://clips.cash/metadata/${tokenId}`;
 
     return {
       tokenId,
       uri,
+      contentType: 'json',
+    };
+  }
+
+  /**
+   * Set a custom token URI for a specific NFT/clip.
+   * Allows each NFT to point at its own IPFS metadata.
+   */
+  async setTokenUri(tokenId: string, uri: string): Promise<NftTokenUriResponseDto> {
+    if (!tokenId || isNaN(parseInt(tokenId, 10))) {
+      throw new BadRequestException(`Invalid token ID: ${tokenId}`);
+    }
+    if (!uri || typeof uri !== 'string' || !uri.trim()) {
+      throw new BadRequestException('Token URI is required');
+    }
+
+    const normalizedUri = uri.trim();
+    this.nftMetadataUris.set(tokenId, normalizedUri);
+    this.logger.log(`Set custom token URI for token ${tokenId}: ${normalizedUri}`);
+
+    return {
+      tokenId,
+      uri: normalizedUri,
       contentType: 'json',
     };
   }
