@@ -13,7 +13,7 @@ import { StellarService } from '../src/stellar/stellar.service';
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard';
 import { PayoutReceiptService } from '../src/payouts/payout-receipt.service';
 import { FeeService } from '../src/payouts/fee.service';
-import { EarningsService } from '../src/earnings/earnings.service';
+import { EarningsAggregationService } from '../src/earnings/earnings-aggregation.service';
 import { PayoutApprovalService } from '../src/payouts/payout-approval.service';
 import { PAYOUT_RETRY_QUEUE } from '../src/payouts/payout-retry.queue';
 import { ConfigService } from '../src/config/config.service';
@@ -93,8 +93,8 @@ const getEarningsSummary = async (userId: number) => {
     availableBalance: totalEarnings - reservedAmount,
   };
 };
-const mockEarningsService = {
-  getUserTotalEarnings: jest.fn(getEarningsSummary),
+const mockEarningsAggregationService = {
+  getUserEarningsSummary: jest.fn(getEarningsSummary),
 };
 
 function matchesPayoutWhere(payout: Record<string, any>, where: any): boolean {
@@ -137,7 +137,7 @@ describe('Payouts E2E', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StellarService, useValue: mockStellarService },
         { provide: PayoutReceiptService, useValue: mockReceiptService },
-        { provide: EarningsService, useValue: mockEarningsService },
+        { provide: EarningsAggregationService, useValue: mockEarningsAggregationService },
         { provide: FeeService, useValue: mockFeeService },
         {
           provide: PayoutApprovalService,
@@ -200,7 +200,7 @@ describe('Payouts E2E', () => {
       (callback: (transaction: typeof mockPrisma) => Promise<unknown>) =>
         callback(mockPrisma),
     );
-    mockEarningsService.getUserTotalEarnings.mockImplementation(
+    mockEarningsAggregationService.getUserEarningsSummary.mockImplementation(
       getEarningsSummary,
     );
     mockPrisma.payout.findFirst.mockImplementation(async ({ where }: any) => {

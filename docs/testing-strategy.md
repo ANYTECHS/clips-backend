@@ -770,3 +770,8 @@ export async function createEarningFixture(
   });
 }
 ```
+
+## Maintenance
+
+- Update this document when test commands, environments, or CI jobs change.
+- Keep examples aligned with `package.json` scripts and the current NestJS/Prisma/BullMQ stack.

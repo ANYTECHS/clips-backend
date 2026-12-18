@@ -21,8 +21,6 @@ export interface ClipPostingJob {
   mediaUrl: string;
   platforms: string[];
   caption?: string;
-  caption: string;
-  platforms: string[];
   hashtags?: string[];
   scheduledAt?: string;
 }

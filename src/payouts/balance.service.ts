@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PayoutValidationService } from './payout-validation.service';
+import { userEarningsWhere } from '../prisma/query-helpers';
 
 export interface AvailableBalance {
   totalEarnings: number;
@@ -38,12 +39,7 @@ export class BalanceService {
     }
 
     const earningsResult = await this.prisma.earning.aggregate({
-      where: {
-        clip: {
-          video: { userId },
-        },
-        deletedAt: null,
-      },
+      where: userEarningsWhere(userId),
       _sum: { amount: true },
     });
 

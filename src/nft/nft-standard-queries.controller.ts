@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Query,
@@ -37,6 +38,7 @@ import {
   StoreClipMetadataDto,
   ClipMetadataDto,
 } from './dto/nft-clip-metadata.dto';
+import { UpdateTokenUriDto } from './dto/update-token-uri.dto';
 
 /**
  * Standard NFT query endpoints (Issue #1285: Soroban NFT Enhancement).
@@ -171,6 +173,35 @@ export class NftStandardQueriesController {
   @ApiBadRequestResponse({ description: 'Invalid token ID format' })
   async getTokenUri(@Param('id') tokenId: string): Promise<NftTokenUriResponseDto> {
     return this.queriesService.tokenUri(tokenId);
+  }
+
+  /**
+   * Set a custom token URI for a specific NFT/clip.
+   * Allows each NFT to have its own metadata URI (e.g. IPFS per clip).
+   */
+  @Patch(':id/uri')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Set custom token URI for an NFT',
+    description:
+      'Stores a custom metadata URI for a specific token/clip so each NFT can resolve its own IPFS metadata.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Token ID (numeric)',
+    example: '12345',
+  })
+  @ApiBody({ type: UpdateTokenUriDto })
+  @ApiOkResponse({
+    description: 'Token URI updated',
+    type: NftTokenUriResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Invalid token ID or URI' })
+  async setTokenUri(
+    @Param('id') tokenId: string,
+    @Body() dto: UpdateTokenUriDto,
+  ): Promise<NftTokenUriResponseDto> {
+    return this.queriesService.setTokenUri(tokenId, dto.uri);
   }
 
   /**

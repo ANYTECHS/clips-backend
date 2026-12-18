@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EncryptionService } from '../encryption/encryption.service';
 import { CreatePayoutMethodDto } from './dto/create-payout-method.dto';
 import { UpdatePayoutMethodDto } from './dto/update-payout-method.dto';
+import { activePayoutMethodWhere } from '../prisma/query-helpers';
 
 export interface PayoutMethodResponse {
   id: number;
@@ -52,7 +53,7 @@ export class PayoutMethodService {
     // If setting as default, unset other defaults
     if (dto.isDefault) {
       await this.prisma.payoutMethod.updateMany({
-        where: { userId, isDefault: true, deletedAt: null },
+        where: activePayoutMethodWhere(userId, { isDefault: true }),
         data: { isDefault: false },
       });
     }
@@ -101,7 +102,7 @@ export class PayoutMethodService {
 
   async findAll(userId: number): Promise<PayoutMethodResponse[]> {
     const methods = await this.prisma.payoutMethod.findMany({
-      where: { userId, deletedAt: null },
+      where: activePayoutMethodWhere(userId),
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
     });
 
@@ -113,7 +114,7 @@ export class PayoutMethodService {
     userId: number,
   ): Promise<PayoutMethodResponse> {
     const method = await this.prisma.payoutMethod.findFirst({
-      where: { id, userId, deletedAt: null },
+      where: activePayoutMethodWhere(userId, { id }),
     });
 
     if (!method) {
@@ -128,7 +129,7 @@ export class PayoutMethodService {
     userId: number,
   ): Promise<PayoutMethodWithSensitiveData> {
     const method = await this.prisma.payoutMethod.findFirst({
-      where: { id, userId, deletedAt: null },
+      where: activePayoutMethodWhere(userId, { id }),
     });
 
     if (!method) {
@@ -144,7 +145,7 @@ export class PayoutMethodService {
     dto: UpdatePayoutMethodDto,
   ): Promise<PayoutMethodResponse> {
     const existing = await this.prisma.payoutMethod.findFirst({
-      where: { id, userId, deletedAt: null },
+      where: activePayoutMethodWhere(userId, { id }),
     });
 
     if (!existing) {
@@ -154,7 +155,10 @@ export class PayoutMethodService {
     // If setting as default, unset other defaults
     if (dto.isDefault) {
       await this.prisma.payoutMethod.updateMany({
-        where: { userId, isDefault: true, deletedAt: null, id: { not: id } },
+        where: activePayoutMethodWhere(userId, {
+          isDefault: true,
+          id: { not: id },
+        }),
         data: { isDefault: false },
       });
     }
@@ -209,7 +213,7 @@ export class PayoutMethodService {
 
   async remove(id: number, userId: number): Promise<{ message: string }> {
     const method = await this.prisma.payoutMethod.findFirst({
-      where: { id, userId, deletedAt: null },
+      where: activePayoutMethodWhere(userId, { id }),
     });
 
     if (!method) {
@@ -229,7 +233,7 @@ export class PayoutMethodService {
 
   async getDefaultMethod(userId: number): Promise<PayoutMethodResponse | null> {
     const method = await this.prisma.payoutMethod.findFirst({
-      where: { userId, isDefault: true, deletedAt: null },
+      where: activePayoutMethodWhere(userId, { isDefault: true }),
     });
 
     return method ? this.sanitizePayoutMethod(method) : null;

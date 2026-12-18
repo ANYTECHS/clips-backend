@@ -18,6 +18,9 @@
 set -euo pipefail
 umask 077
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+
 required=(SOROBAN_NFT_WASM STELLAR_NETWORK STELLAR_SOURCE)
 for name in "${required[@]}"; do
   if [[ -z "${!name:-}" ]]; then
@@ -100,6 +103,14 @@ node -e '
 printf '\nContract ID: %s\n' "$contract_id"
 printf 'Deployment record: %s\n' "$deployment"
 printf 'Network: %s\n' "$network"
+printf '\nRunning post-deployment contract verification...\n'
+(
+  cd "$PROJECT_ROOT"
+  SOROBAN_NFT_CONTRACT_ID="$contract_id" \
+    STELLAR_NETWORK="$network" \
+    SOROBAN_RPC_URL="$rpc_url" \
+    npx ts-node "$SCRIPT_DIR/verify-deployment.ts"
+)
 printf '\nNext steps:\n'
 printf '  1. Export the contract ID for the backend:\n'
 printf '       SOROBAN_NFT_CONTRACT_ID=%s\n' "$contract_id"

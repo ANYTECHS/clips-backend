@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildEarningsCsv } from './earnings-csv.util';
+import { userEarningsWhere } from '../prisma/query-helpers';
 
 export interface EarningsExportOptions {
   startDate?: string;
@@ -17,13 +19,6 @@ export class EarningsExportService {
   private readonly logger = new Logger(EarningsExportService.name);
 
   constructor(private readonly prisma: PrismaService) {}
-
-  private userEarningsWhere(userId: number): Record<string, unknown> {
-    return {
-      clip: { video: { userId } },
-      deletedAt: null,
-    };
-  }
 
   private parseAndValidateDates(options: EarningsExportOptions): {
     start?: Date;
@@ -72,7 +67,7 @@ export class EarningsExportService {
   ): Promise<EarningsExportResult> {
     const { start, end } = this.parseAndValidateDates(options);
 
-    let where: Record<string, unknown> = this.userEarningsWhere(userId);
+    let where: Prisma.EarningWhereInput = userEarningsWhere(userId);
     if (start || end) {
       const dateFilter: Record<string, Date> = {};
       if (start) dateFilter.gte = start;

@@ -761,7 +761,7 @@ export class NftController {
       '(testnet or public/mainnet, per STELLAR_NETWORK). Request body requires clipId and walletAddress. ' +
       'For a standalone Node.js reference implementation of this same XDR-building flow (useful when ' +
       'integrating outside this API, e.g. from an ops script or another backend service), see ' +
-      'contracts/nft-contract/examples/mint-from-backend.ts.',
+      'examples/mint-from-backend.ts.',
   })
   @ApiBody({ type: CreateMintPreparationDto })
   @ApiResponse({
@@ -839,6 +839,7 @@ export class NftController {
       dto.clipId,
       dto.walletAddress,
       dto.collectionId,
+      dto.isSoulbound ?? false,
     );
   }
 

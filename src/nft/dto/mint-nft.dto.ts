@@ -3,6 +3,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsUrl,
+  IsBoolean,
   IsInt,
   Min,
   Max,
@@ -58,7 +59,13 @@ export class MintNftDto {
     example: 'ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
   })
   @IsOptional()
-  @IsUrl({}, { message: 'metadataUri must be a valid URL (e.g. ipfs://... or https://...)' })
+  @IsUrl(
+    {},
+    {
+      message:
+        'metadataUri must be a valid URL (e.g. ipfs://... or https://...)',
+    },
+  )
   metadataUri?: string;
 
   /**
@@ -132,4 +139,12 @@ export class MintNftDto {
   @IsOptional()
   @IsString({ message: 'walletSignature must be a string' })
   walletSignature?: string;
+
+  @ApiPropertyOptional({
+    description: 'Mint this NFT as non-transferable (soulbound)',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isSoulbound?: boolean;
 }

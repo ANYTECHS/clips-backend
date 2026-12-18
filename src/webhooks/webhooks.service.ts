@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { clipOwnerInclude } from '../prisma/query-helpers';
 import { EarningsService } from '../earnings/earnings.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EarningCreatedEvent } from './webhooks.gateway';
@@ -295,7 +296,7 @@ export class WebhooksService {
     try {
       const clip = await this.prisma.clip.findUnique({
         where: { id: data.clipId },
-        include: { video: { select: { userId: true } } },
+        include: clipOwnerInclude,
       });
 
       if (!clip) {
