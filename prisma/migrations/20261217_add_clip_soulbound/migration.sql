@@ -1,0 +1,2 @@
+ALTER TABLE "Clip"
+ADD COLUMN "isSoulbound" BOOLEAN NOT NULL DEFAULT false;

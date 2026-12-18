@@ -18,6 +18,7 @@ import { STELLAR_CONFIRMATION_MAX_POLLS } from './stellar-confirmation.queue';
 import { PayoutValidationService } from './payout-validation.service';
 import { MAX_BULK_PAYOUT_BATCH_SIZE } from './payouts.constants';
 import { StellarPayoutVerificationService } from './stellar-payout-verification.service';
+import { userPayoutWhere } from '../prisma/query-helpers';
 import { EarningsService } from '../earnings/earnings.service';
 import {
   JobPriorityLevel,
@@ -63,7 +64,7 @@ export class PayoutProcessingService {
     stellarXdr: string;
   }> {
     const payout = await this.prisma.payout.findFirst({
-      where: { id: payoutId, userId, deletedAt: null },
+      where: userPayoutWhere(userId, { id: payoutId }),
       include: { wallet: { select: { address: true } } },
     });
 
@@ -93,14 +94,12 @@ export class PayoutProcessingService {
     const stellarXdr = transaction.toXDR();
 
     const prepared = await this.prisma.payout.updateMany({
-      where: {
+      where: userPayoutWhere(userId, {
         id: payoutId,
-        userId,
-        deletedAt: null,
         status: { in: [...STELLAR_INITIABLE_PAYOUT_STATUSES] },
         transactionId: null,
         stellarXdr: null,
-      },
+      }),
       data: {
         status: PAYOUT_STATUSES.PENDING,
         transactionId,
@@ -243,7 +242,7 @@ export class PayoutProcessingService {
       this.logger.log(`Payout ${payoutId} completed. Transaction hash: ${txHash}`);
 
       // Invalidate earnings cache since availableBalance changed
-      await this.earningsService.invalidateUserEarningsCache(payout.userId);
+      await this.earningsService.invalidateUserEarningsCache(payout.user.id);
 
       void this.payoutReceiptService.generateAndSendReceipt({
         payoutId: completePayoutData.id,
@@ -307,8 +306,7 @@ export class PayoutProcessingService {
       await this.prisma.payout.update({
         where: { id: payoutId },
         data: {
-          status: shouldRetry ? 'pending_retry' : 'failed',
-          status: PAYOUT_STATUSES.FAILED,
+          status: shouldRetry ? 'pending_retry' : PAYOUT_STATUSES.FAILED,
           retryCount: newRetryCount,
           lastAttemptAt: new Date(),
           failureReason: failureReason.slice(0, 1000),

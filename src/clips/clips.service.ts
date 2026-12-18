@@ -20,7 +20,14 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
+import { PaginatedResponseDto } from '../common/dtos/api-response.dto';
 import { buildPaginationArgs, clipListSelect } from '../prisma/query-helpers';
+import {
+  buildPaginationArgs,
+  clipListSelect,
+  clipOwnerInclude,
+  clipOwnerWhere,
+} from '../prisma/query-helpers';
 import { CloudinaryService } from './cloudinary.service';
 import {
   CLIP_GENERATION_JOB,
@@ -131,7 +138,7 @@ export class ClipsService {
     // Fetch clip and verify ownership.
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
-      select: { id: true, video: { select: { userId: true } } },
+      select: { id: true, ...clipOwnerInclude },
     });
 
     if (!clip) {
@@ -318,7 +325,7 @@ export class ClipsService {
   async validateClipOwnership(clipId: number, userId: number): Promise<void> {
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
-      select: { video: { select: { userId: true } } },
+      select: clipOwnerInclude,
     });
 
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
@@ -432,7 +439,7 @@ export class ClipsService {
         id: true,
         clipUrl: true,
         thumbnail: true,
-        video: { select: { userId: true } },
+        ...clipOwnerInclude,
       },
     });
 
@@ -636,14 +643,11 @@ export class ClipsService {
 
     // Production code: Find clips that belong to the user
     const clips = await this.prisma.clip.findMany({
-      where: {
-        id: { in: clipIds },
-        video: { userId },
-      },
+      where: clipOwnerWhere(userId, { id: { in: clipIds } }),
       select: {
         id: true,
         videoId: true,
-        video: { select: { userId: true } },
+        ...clipOwnerInclude,
       },
     });
 
@@ -811,10 +815,7 @@ export class ClipsService {
       page?: number;
       limit?: number;
     } = {},
-  ): Promise<{
-    data: ClipRecord[];
-    meta: { total: number; page: number; limit: number; totalPages: number };
-  }> {
+  ): Promise<PaginatedResponseDto<ClipRecord>> {
     // Issue #1237: centralized pagination bounds (page 1-based, limit 1–100).
     // Error messages and the legacy `{ data, meta }` response contract are unchanged.
     const {
@@ -864,12 +865,7 @@ export class ClipsService {
       this.prisma.clip.count({ where }),
     ]);
 
-    const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
-
-    return {
-      data: data as ClipRecord[],
-      meta: { total, page, limit, totalPages },
-    };
+    return new PaginatedResponseDto<ClipRecord>(data as ClipRecord[], total, page, limit);
   }
 
   async regenerate(userId: number, clipId: number) {

@@ -23,14 +23,14 @@ This document covers the complete process for deploying the ClipCash backend to 
 
 ## Prerequisites
 
-| Requirement | Minimum Version |
-|-------------|----------------|
-| Node.js     | 18.x LTS       |
-| npm         | 9.x             |
-| PostgreSQL  | 14.x            |
-| Redis       | 7.x             |
-| Docker      | 24.x (optional) |
-| Docker Compose | 2.x (optional) |
+| Requirement    | Minimum Version |
+| -------------- | --------------- |
+| Node.js        | 18.x LTS        |
+| npm            | 9.x             |
+| PostgreSQL     | 14.x            |
+| Redis          | 7.x             |
+| Docker         | 24.x (optional) |
+| Docker Compose | 2.x (optional)  |
 
 Ensure the following external services are provisioned before deploying:
 
@@ -52,36 +52,36 @@ cp .env.example .env
 
 ### Required Variables
 
-| Variable | Description |
-|---|---|
-| `DATABASE_URL` | PostgreSQL connection string, e.g. `postgresql://user:pass@host:5432/clipscash?schema=public` |
-| `ENCRYPTION_SECRET` | ≥32-character secret for encrypting sensitive data at rest. Generate with `openssl rand -base64 32` |
-| `JWT_SECRET` | Random string used to sign JWT tokens |
-| `REDIS_HOST` / `REDIS_PORT` | Redis host and port (BullMQ, rate limiting, cache) |
-| `STELLAR_NETWORK` | `testnet` or `public` (mainnet) |
-| `SOROBAN_NFT_CONTRACT_ID` | Deployed Soroban smart contract address |
-| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Cloudinary credentials |
-| `AYRSHARE_API_KEY` | Ayrshare API key for social posting |
-| `PINATA_JWT` | Pinata JWT for IPFS uploads |
-| `WEBHOOK_SECRET` | HMAC-SHA256 secret for validating incoming Stellar payment webhooks |
-| `METRICS_TOKEN` | Bearer token protecting the `/metrics` Prometheus endpoint |
+| Variable                                                                 | Description                                                                                         |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                           | PostgreSQL connection string, e.g. `postgresql://user:pass@host:5432/clipscash?schema=public`       |
+| `ENCRYPTION_SECRET`                                                      | ≥32-character secret for encrypting sensitive data at rest. Generate with `openssl rand -base64 32` |
+| `JWT_SECRET`                                                             | Random string used to sign JWT tokens                                                               |
+| `REDIS_HOST` / `REDIS_PORT`                                              | Redis host and port (BullMQ, rate limiting, cache)                                                  |
+| `STELLAR_NETWORK`                                                        | `testnet` or `public` (mainnet)                                                                     |
+| `SOROBAN_NFT_CONTRACT_ID`                                                | Deployed Soroban smart contract address                                                             |
+| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | Cloudinary credentials                                                                              |
+| `AYRSHARE_API_KEY`                                                       | Ayrshare API key for social posting                                                                 |
+| `PINATA_JWT`                                                             | Pinata JWT for IPFS uploads                                                                         |
+| `WEBHOOK_SECRET`                                                         | HMAC-SHA256 secret for validating incoming Stellar payment webhooks                                 |
+| `METRICS_TOKEN`                                                          | Bearer token protecting the `/metrics` Prometheus endpoint                                          |
 
 ### Optional / Tuning Variables
 
-| Variable | Default | Description |
-|---|---|---|
-| `PORT` | `3000` | HTTP server port |
-| `NODE_ENV` | `development` | Set to `production` for production builds |
-| `JWT_EXPIRES` | `3600` | Access token TTL in seconds |
-| `JWT_REFRESH_EXPIRES_DAYS` | `14` | Refresh token TTL in days |
-| `ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS whitelist |
-| `BULLMQ_CLIP_GENERATION_CONCURRENCY` | `2` | Parallel clip-generation jobs per worker |
-| `BULLMQ_EMAIL_DELIVERY_CONCURRENCY` | `5` | Parallel email delivery jobs |
-| `MIN_PAYOUT` / `MAX_PAYOUT` | `5` / `10000` | Generic payout limits across supported currencies |
-| `MIN_PAYOUT_USD` / `MAX_PAYOUT_USD` | `5` / `10000` | USD payout limits (currency-specific override) |
-| `MIN_PAYOUT_<CCY>` / `MAX_PAYOUT_<CCY>` | — | Optional limits for EUR, GBP, XLM, USDC, or configured JSON currencies |
-| `LEADERBOARD_ENABLED` | `false` | Enable public earnings leaderboard |
-| `ENABLE_SWAGGER_UI` | `false` in production | Override Swagger visibility |
+| Variable                                | Default                 | Description                                                            |
+| --------------------------------------- | ----------------------- | ---------------------------------------------------------------------- |
+| `PORT`                                  | `3000`                  | HTTP server port                                                       |
+| `NODE_ENV`                              | `development`           | Set to `production` for production builds                              |
+| `JWT_EXPIRES`                           | `3600`                  | Access token TTL in seconds                                            |
+| `JWT_REFRESH_EXPIRES_DAYS`              | `14`                    | Refresh token TTL in days                                              |
+| `ALLOWED_ORIGINS`                       | `http://localhost:3000` | Comma-separated CORS whitelist                                         |
+| `BULLMQ_CLIP_GENERATION_CONCURRENCY`    | `2`                     | Parallel clip-generation jobs per worker                               |
+| `BULLMQ_EMAIL_DELIVERY_CONCURRENCY`     | `5`                     | Parallel email delivery jobs                                           |
+| `MIN_PAYOUT` / `MAX_PAYOUT`             | `5` / `10000`           | Generic payout limits across supported currencies                      |
+| `MIN_PAYOUT_USD` / `MAX_PAYOUT_USD`     | `5` / `10000`           | USD payout limits (currency-specific override)                         |
+| `MIN_PAYOUT_<CCY>` / `MAX_PAYOUT_<CCY>` | —                       | Optional limits for EUR, GBP, XLM, USDC, or configured JSON currencies |
+| `LEADERBOARD_ENABLED`                   | `false`                 | Enable public earnings leaderboard                                     |
+| `ENABLE_SWAGGER_UI`                     | `false` in production   | Override Swagger visibility                                            |
 
 ---
 
@@ -98,6 +98,7 @@ docker compose ps
 ```
 
 The `docker-compose.yml` starts:
+
 - `postgres` — PostgreSQL 16 on port `5432`
 - `redis` — Redis 7 on port `6379` with append-only persistence
 
@@ -278,10 +279,10 @@ QUEUE_REDIS_TLS=true
 
 Set `STELLAR_NETWORK` in `.env`:
 
-| Value    | Network       | Soroban RPC URL                                   | When to use          |
-|----------|---------------|---------------------------------------------------|----------------------|
-| `testnet`| Stellar Testnet | `https://soroban-testnet.stellar.org`           | Development, staging |
-| `public` | Stellar Mainnet | `https://soroban-rpc.stellar.org`               | Production           |
+| Value     | Network         | Soroban RPC URL                       | When to use          |
+| --------- | --------------- | ------------------------------------- | -------------------- |
+| `testnet` | Stellar Testnet | `https://soroban-testnet.stellar.org` | Development, staging |
+| `public`  | Stellar Mainnet | `https://soroban-rpc.stellar.org`     | Production           |
 
 ```env
 # Staging
@@ -312,6 +313,29 @@ ALLOW_MAINNET_DEPLOY=true \
 
 Both wrappers set `STELLAR_NETWORK` and delegate to `scripts/deploy.sh`, which validates the environment, deploys the WASM, writes a deployment record to `deployments/deployment-<network>.json`, and **prints the contract ID**. Export it as `SOROBAN_NFT_CONTRACT_ID` to point the backend at the new deployment.
 
+After writing the deployment record, the script automatically runs
+`scripts/verify-deployment.ts` against the new contract. It simulates `name()`,
+`symbol()`, and `get_default_royalty_bps()` through the selected Soroban RPC,
+prints each result, and exits nonzero if any call fails or returns an invalid
+value. To verify an existing deployment manually:
+
+```bash
+SOROBAN_NFT_CONTRACT_ID=C... STELLAR_NETWORK=testnet \
+  ./scripts/verify-deployment.sh
+```
+
+The verifier expects the NFT contract to expose `name`, `symbol`, and
+`get_default_royalty_bps` read-only entrypoints.
+
+The backend's mint call now includes `is_soulbound` in the mint extension and
+transfer preparation queries `is_soulbound(token_id)`. The contract must persist
+that value per token and reject transfers when it is true. Recipient updates
+must emit `RoyaltyRecipientUpdated` with `token_id`, `old_recipient`, and
+`new_recipient`. This repository does not contain the contract implementation
+or generated bindings, so these ABI changes must be implemented and deployed
+in the repository that owns the Soroban contract before relying on the
+on-chain protections or ledger events.
+
 ### Contract Info Endpoint
 
 The backend exposes the deployed contract's on-chain metadata at:
@@ -336,7 +360,6 @@ The `platform_fee` value is in basis points (500 = 5%). To inspect the
 configured contract ID and network connection, use `GET /nfts/contract/info`.
 `GET /soroban/contract/version` additionally reports the on-chain contract
 version.
-
 
 ### Platform Payout Wallet
 
@@ -394,6 +417,7 @@ curl -H "x-metrics-token: $METRICS_TOKEN" https://api.clipcash.app/metrics
 ```
 
 Key metrics exposed:
+
 - `clipcash_clips_generated_total` — total clip generation jobs by status
 - `clipcash_nft_mints_total` — NFT mint attempts by status
 - `clipcash_job_queue_depth` — current queue depth per queue
@@ -438,11 +462,11 @@ https://api.clipcash.app/api/docs-json
 
 ### Public vs. Protected
 
-| Environment | Swagger UI (`/api/docs`) | Notes |
-|---|---|---|
-| Development / staging (`NODE_ENV` ≠ `production`) | Enabled | Public to anyone who can reach the host |
-| Production (default) | **Disabled** | `openapi.json` is still written to disk at startup |
-| Production + `ENABLE_SWAGGER_UI=true` | Enabled | Not authenticated by the app — restrict it at the reverse proxy (IP allowlist, VPN or basic auth) |
+| Environment                                       | Swagger UI (`/api/docs`) | Notes                                                                                             |
+| ------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
+| Development / staging (`NODE_ENV` ≠ `production`) | Enabled                  | Public to anyone who can reach the host                                                           |
+| Production (default)                              | **Disabled**             | `openapi.json` is still written to disk at startup                                                |
+| Production + `ENABLE_SWAGGER_UI=true`             | Enabled                  | Not authenticated by the app — restrict it at the reverse proxy (IP allowlist, VPN or basic auth) |
 
 The docs page itself is unauthenticated; protected endpoints still require a JWT, which you can supply through the **Authorize** button (`persistAuthorization` keeps it across reloads). Enabling Swagger UI also relaxes the CSP to allow its inline boot script.
 
@@ -485,17 +509,17 @@ Allowed methods and headers can be overridden with `ALLOWED_METHODS` and `ALLOWE
 
 ## Troubleshooting
 
-| Symptom | Likely Cause | Resolution |
-|---|---|---|
-| `Can't reach database server` | Wrong `DATABASE_URL` or DB not running | Verify host, port, user, password; check `pg_isready` |
-| `Redis connection refused` | Redis not running or wrong host/port | Start Redis; verify `REDIS_HOST` and `REDIS_PORT` |
-| `SOROBAN_NFT_CONTRACT_ID` errors | Contract not deployed for the configured network | Deploy the Soroban contract to the active network and update the env var |
-| `401 Unauthorized` on all endpoints | Missing or expired JWT | Obtain a fresh token via `/auth/login`; send `Authorization: Bearer <token>` |
-| `403 Forbidden` on admin routes | User does not have `admin` role in the database | Update the user's `role` column in the `User` table |
-| Prisma migration failures | Pending unapplied migrations or schema mismatch | Run `npx prisma migrate deploy`; check `npx prisma migrate status` |
-| Port 3000 already in use | Another process on the same port | Set `PORT=<other_port>` in `.env` or kill the conflicting process |
-| `STELLAR_PLATFORM_SECRET` missing | Env var not set in production | Add the secret to your deployment environment; never commit it |
-| Queue jobs not processing | BullMQ workers not started | Ensure the worker processes are running (they are embedded in `main.ts`) |
-| High memory usage | Redis `maxmemory` not configured | Set `maxmemory` and `maxmemory-policy allkeys-lru` in Redis config |
+| Symptom                             | Likely Cause                                     | Resolution                                                                   |
+| ----------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `Can't reach database server`       | Wrong `DATABASE_URL` or DB not running           | Verify host, port, user, password; check `pg_isready`                        |
+| `Redis connection refused`          | Redis not running or wrong host/port             | Start Redis; verify `REDIS_HOST` and `REDIS_PORT`                            |
+| `SOROBAN_NFT_CONTRACT_ID` errors    | Contract not deployed for the configured network | Deploy the Soroban contract to the active network and update the env var     |
+| `401 Unauthorized` on all endpoints | Missing or expired JWT                           | Obtain a fresh token via `/auth/login`; send `Authorization: Bearer <token>` |
+| `403 Forbidden` on admin routes     | User does not have `admin` role in the database  | Update the user's `role` column in the `User` table                          |
+| Prisma migration failures           | Pending unapplied migrations or schema mismatch  | Run `npx prisma migrate deploy`; check `npx prisma migrate status`           |
+| Port 3000 already in use            | Another process on the same port                 | Set `PORT=<other_port>` in `.env` or kill the conflicting process            |
+| `STELLAR_PLATFORM_SECRET` missing   | Env var not set in production                    | Add the secret to your deployment environment; never commit it               |
+| Queue jobs not processing           | BullMQ workers not started                       | Ensure the worker processes are running (they are embedded in `main.ts`)     |
+| High memory usage                   | Redis `maxmemory` not configured                 | Set `maxmemory` and `maxmemory-policy allkeys-lru` in Redis config           |
 
 For Stellar-specific integration details see [docs/stellar-integration.md](./stellar-integration.md).

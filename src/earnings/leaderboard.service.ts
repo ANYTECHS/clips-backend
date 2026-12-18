@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { ConfigService } from '../config/config.service';
+import { userEarningsWhere } from '../prisma/query-helpers';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -198,12 +199,7 @@ export class LeaderboardService {
     }
 
     const earningsResult = await this.prisma.earning.aggregate({
-      where: {
-        clip: {
-          video: { userId },
-        },
-        deletedAt: null,
-      },
+      where: userEarningsWhere(userId),
       _sum: { amount: true },
     });
 

@@ -38,11 +38,15 @@ import { NftFreezeAdminGuard } from './guards/nft-freeze-admin.guard';
 import { NftCollectionService } from './nft-collection.service';
 import { NftCollectionController } from './nft-collection.controller';
 import { NftMintStatusService } from './nft-mint-status.service';
+import { NftMetadataValidationService } from './nft-metadata-validation.service';
+import { MintTransactionRetryService } from './mint-transaction-retry.service';
 import { NftStandardQueriesService } from './nft-standard-queries.service';
 import { NftStandardQueriesController } from './nft-standard-queries.controller';
 import { SorobanFeeEstimationService } from './soroban-fee-estimation.service';
 import { ClipsModule } from '../clips/clips.module';
 import { BlockchainModule } from '../blockchain/blockchain.module';
+import { BlacklistService } from '../blacklist.service';
+import { AdminBlacklistController } from './admin-blacklist.controller';
 
 @Module({
   imports: [
@@ -80,9 +84,12 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     ClaimRoyaltyService,
     RoyaltyClaimHistoryService,
     NftMintStatusService,
+    NftMetadataValidationService,
+    MintTransactionRetryService,
     NftCollectionService,
     NftStandardQueriesService,
     SorobanFeeEstimationService,
+    BlacklistService,
   ],
   controllers: [
     NftMintAuthorizationController,
@@ -92,6 +99,7 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     ClipRoyaltyController,
     SorobanContractController,
     AdminNftController,
+    AdminBlacklistController,
     NftCollectionController,
     NftStandardQueriesController,
   ],
@@ -116,9 +124,12 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     ClaimRoyaltyService,
     RoyaltyClaimHistoryService,
     NftMintStatusService,
+    NftMetadataValidationService,
+    MintTransactionRetryService,
     NftCollectionService,
     NftStandardQueriesService,
     SorobanFeeEstimationService,
+    BlacklistService,
   ],
 })
 export class NftModule {}

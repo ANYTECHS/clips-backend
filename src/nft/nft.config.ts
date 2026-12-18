@@ -28,11 +28,16 @@ export class NftConfig {
   /** Minimum seconds between successful mints from the same wallet. */
   readonly nftMintWalletCooldownSeconds: number;
 
-  constructor(private readonly configService: ConfigService) {
-    this.platformRoyaltyBps = configService.platformRoyaltyBps;
-    this.creatorRoyaltyBps = configService.creatorRoyaltyBps;
-    this.platformWallet = configService.platformWallet;
+  /**
+   * `configService` is optional so tests and wallet-simulation harnesses can
+   * build a config with `new NftConfig()` and override fields; the documented
+   * defaults apply in that case.
+   */
+  constructor(private readonly configService?: ConfigService) {
+    this.platformRoyaltyBps = configService?.platformRoyaltyBps ?? 100;
+    this.creatorRoyaltyBps = configService?.creatorRoyaltyBps ?? 1000;
+    this.platformWallet = configService?.platformWallet ?? '';
     this.nftMintWalletCooldownSeconds =
-      configService.nftMintWalletCooldownSeconds;
+      configService?.nftMintWalletCooldownSeconds ?? 60;
   }
 }

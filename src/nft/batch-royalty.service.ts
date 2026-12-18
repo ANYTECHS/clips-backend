@@ -8,7 +8,7 @@ import { StellarService } from '../stellar/stellar.service';
 import { RedisService } from '../redis/redis.service';
 import StellarSdk from '@stellar/stellar-sdk';
 import { CacheKeyBuilder } from './cache-key.util';
-import { checkedDivide } from '../common/helpers/safe-math.helper';
+import { checkedRatioToBps } from '../common/helpers/safe-math.helper';
 
 const CACHE_TTL_SECONDS = 300;
 
@@ -153,13 +153,23 @@ export class BatchRoyaltyService {
     }>;
 
     return batchResults.map((item) => {
-      const percentage =
-        item.fee_denominator > 0
-          ? checkedDivide(
-              Math.floor((item.fee_numerator / item.fee_denominator) * 10000),
-              100,
-            ) / 100
-          : 0;
+      if (
+        !Number.isSafeInteger(item.fee_numerator) ||
+        item.fee_numerator < 0 ||
+        !Number.isSafeInteger(item.fee_denominator) ||
+        item.fee_denominator < 0 ||
+        (item.fee_denominator === 0 && item.fee_numerator !== 0)
+      ) {
+        throw new InternalServerErrorException(
+          'Contract returned an invalid royalty fee ratio',
+        );
+      }
+
+      const percentageBps =
+        item.fee_denominator === 0
+          ? 0
+          : checkedRatioToBps(item.fee_numerator, item.fee_denominator);
+      const percentage = percentageBps / 100;
 
       return {
         tokenId: item.token_id.toString(),

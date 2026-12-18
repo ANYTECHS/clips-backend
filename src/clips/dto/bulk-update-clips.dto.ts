@@ -21,7 +21,7 @@ export class ClipUpdatesDto {
     example: true,
   })
   @IsOptional()
-  @IsBoolean()
+  @IsBoolean({ message: 'selected must be true or false' })
   selected?: boolean;
 
   @ApiPropertyOptional({
@@ -36,7 +36,7 @@ export class ClipUpdatesDto {
     example: 'Check out this amazing clip! 🎬',
   })
   @IsOptional()
-  @IsString()
+  @IsString({ message: 'caption must be a string' })
   caption?: string;
 
   @ApiPropertyOptional({
@@ -59,9 +59,9 @@ export class BulkUpdateClipsDto {
     example: [1, 2, 3],
     type: [Number],
   })
-  @IsArray()
-  @ArrayNotEmpty()
-  @IsInt({ each: true })
+  @IsArray({ message: 'clipIds must be an array of integers' })
+  @ArrayNotEmpty({ message: 'clipIds must not be empty' })
+  @IsInt({ each: true, message: 'each clip ID must be an integer' })
   @Type(() => Number)
   clipIds: number[];
 

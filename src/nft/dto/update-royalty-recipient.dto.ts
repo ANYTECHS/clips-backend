@@ -25,9 +25,36 @@ export class UpdateRoyaltyRecipientResponseDto {
   @ApiProperty({ example: '42', description: 'NFT token ID' })
   tokenId!: string;
 
-  @ApiProperty({ example: 'GBVP7D2V6...WXYZ', description: 'Updated royalty recipient wallet address' })
+  @ApiProperty({
+    example: 'GBVP7D2V6...WXYZ',
+    description: 'Updated royalty recipient wallet address',
+  })
   newRecipient!: string;
 
   @ApiProperty({ example: true, description: 'Success flag' })
   updated!: boolean;
+
+  @ApiProperty({
+    example: 'RoyaltyRecipientUpdated',
+    description: 'Name of the Soroban event emitted for this update',
+  })
+  event!: string;
+    description: 'Transparent event payload emitted for this recipient change',
+    example: {
+      name: 'RoyaltyRecipientUpdated',
+      data: {
+        tokenId: '42',
+        oldRecipient: 'GOLD...',
+        newRecipient: 'GNEW...',
+      },
+    },
+  })
+  event!: {
+    name: 'RoyaltyRecipientUpdated';
+    data: {
+      tokenId: string;
+      oldRecipient: string | null;
+      newRecipient: string;
+    };
+  };
 }

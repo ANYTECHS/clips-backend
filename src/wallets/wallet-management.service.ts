@@ -13,6 +13,10 @@ import {
   isSupportedChain,
 } from './chain.constants';
 import { maskAddress } from '@clipcash/shared';
+import {
+  activeWalletWhere,
+  clipOwnerWhere,
+} from '../prisma/query-helpers';
 
 export interface DisconnectResult {
   message: string;
@@ -73,16 +77,13 @@ export class WalletManagementService {
     }
 
     const activeNft = await this.prisma.clip.findFirst({
-      where: {
-        video: {
-          userId,
-        },
+      where: clipOwnerWhere(userId, {
         OR: [
           { nftStatus: 'minting' },
           { nftStatus: 'minted' },
           { mintAddress: { not: null } },
         ],
-      },
+      }),
       select: {
         id: true,
       },
@@ -94,10 +95,17 @@ export class WalletManagementService {
       );
     }
 
-    await this.prisma.wallet.update({
-      where: { id: walletId },
-      data: { deletedAt: new Date(), updatedAt: new Date() },
+    // Conditional update scoped to the owner and to still-connected wallets so
+    // concurrent disconnect requests cannot both succeed (Issue #1429).
+    const now = new Date();
+    const { count } = await this.prisma.wallet.updateMany({
+      where: { id: walletId, userId, deletedAt: null },
+      data: { deletedAt: now, updatedAt: now },
     });
+
+    if (count === 0) {
+      throw new ConflictException('Wallet is already disconnected');
+    }
 
     return {
       message: 'Wallet disconnected successfully',
@@ -168,7 +176,7 @@ export class WalletManagementService {
 
   async listWallets(userId: number): Promise<any[]> {
     const wallets = await this.prisma.wallet.findMany({
-      where: { userId, deletedAt: null },
+      where: activeWalletWhere(userId),
       orderBy: { connectedAt: 'desc' },
     });
     return wallets.map((w) => this.maskWallet(w));
@@ -176,7 +184,7 @@ export class WalletManagementService {
 
   async getWalletById(walletId: number, userId: number): Promise<any> {
     const wallet = await this.prisma.wallet.findFirst({
-      where: { id: walletId, userId, deletedAt: null },
+      where: activeWalletWhere(userId, { id: walletId }),
     });
 
     if (!wallet) {

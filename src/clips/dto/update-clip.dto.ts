@@ -44,28 +44,30 @@ export class UpdateClipDto {
   @ApiPropertyOptional({ description: 'Clip title', minLength: 1, maxLength: 100, example: 'Epic comeback' })
   @IsOptional()
   @TrimString()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100)
+  @IsString({ message: 'title must be a string' })
+  @MinLength(1, { message: 'title must not be empty' })
+  @MaxLength(100, { message: 'title must not exceed 100 characters' })
   title?: string;
 
   @ApiPropertyOptional({ description: 'Clip description', maxLength: 2000 })
   @IsOptional()
   @TrimString()
-  @IsString()
-  @MaxLength(2000)
+  @IsString({ message: 'description must be a string' })
+  @MaxLength(2000, { message: 'description must not exceed 2000 characters' })
   description?: string;
 
   @ApiPropertyOptional({ description: 'Caption text for social posts', maxLength: 2200 })
   @IsOptional()
   @TrimString()
-  @IsString()
-  @MaxLength(2200)
+  @IsString({ message: 'caption must be a string' })
+  @MaxLength(2200, { message: 'caption must not exceed 2200 characters' })
   caption?: string;
 
   @ApiPropertyOptional({ description: 'Clip visibility', enum: CLIP_VISIBILITIES })
   @IsOptional()
-  @IsIn(CLIP_VISIBILITIES)
+  @IsIn(CLIP_VISIBILITIES, {
+    message: `visibility must be one of: ${CLIP_VISIBILITIES.join(', ')}`,
+  })
   visibility?: ClipVisibility;
 
   @ApiPropertyOptional({

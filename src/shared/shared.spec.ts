@@ -8,6 +8,7 @@ import {
   STELLAR_PUBLIC_KEY_REGEX,
   SOLANA_ADDRESS_REGEX,
   EVM_ADDRESS_REGEX,
+  STELLAR_TX_HASH_REGEX,
   SupportedChain,
   SharedModule,
 } from './index';
@@ -107,7 +108,7 @@ describe('shared utilities (@clipcash/shared)', () => {
   describe('validation helpers and regexes', () => {
     it('validates Stellar addresses', () => {
       const validStellar =
-        'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+        'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3';
       expect(validateAddressForChain(validStellar, 'stellar')).toBe(true);
       expect(STELLAR_PUBLIC_KEY_REGEX.test(validStellar)).toBe(true);
 
@@ -177,6 +178,23 @@ describe('shared utilities (@clipcash/shared)', () => {
       expect(
         validateAddressForChain('any-address', 'unsupported' as SupportedChain),
       ).toBe(false);
+    });
+
+    it('validates Stellar / Soroban transaction hashes', () => {
+      expect(STELLAR_TX_HASH_REGEX.test('a'.repeat(64))).toBe(true);
+      expect(
+        STELLAR_TX_HASH_REGEX.test(
+          'a1b2c3d4e5f6789012345678901234567890abcdef1234567890abcdef123456',
+        ),
+      ).toBe(true);
+      // Wrong length
+      expect(STELLAR_TX_HASH_REGEX.test('a'.repeat(63))).toBe(false);
+      expect(STELLAR_TX_HASH_REGEX.test('a'.repeat(65))).toBe(false);
+      // Uppercase hex is not accepted
+      expect(STELLAR_TX_HASH_REGEX.test('A'.repeat(64))).toBe(false);
+      // Non-hex characters
+      expect(STELLAR_TX_HASH_REGEX.test('g'.repeat(64))).toBe(false);
+      expect(STELLAR_TX_HASH_REGEX.test('')).toBe(false);
     });
 
     it('exposes user-friendly chain display names with fallback', () => {

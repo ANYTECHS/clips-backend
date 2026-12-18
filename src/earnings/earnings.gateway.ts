@@ -12,6 +12,7 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { userEarningsWhere } from '../prisma/query-helpers';
 
 interface AuthenticatedSocket extends Socket {
   userId?: number;
@@ -240,7 +241,7 @@ export class EarningsGateway
     recentEarnings: unknown[];
   }> {
     const totalEarnings = await this.prisma.earning.aggregate({
-      where: { clip: { video: { userId } }, deletedAt: null },
+      where: userEarningsWhere(userId),
       _sum: { amount: true },
     });
 
@@ -250,7 +251,7 @@ export class EarningsGateway
     });
 
     const recentEarnings = await this.prisma.earning.findMany({
-      where: { clip: { video: { userId } }, deletedAt: null },
+      where: userEarningsWhere(userId),
       orderBy: { createdAt: 'desc' },
       take: 10,
       select: {

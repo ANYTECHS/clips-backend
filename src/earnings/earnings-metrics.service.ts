@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Currency } from './earnings.types';
 import { CurrencyConversionService } from './currency-conversion.service';
+import { userEarningsWhereFor } from '../prisma/query-helpers';
 
 export interface EarningsDashboardMetrics {
   monthlyEarnings: number;
@@ -77,11 +78,7 @@ export class EarningsMetricsService {
     targetCurrency: Currency,
   ): Promise<number> {
     const earnings = await this.prisma.earning.findMany({
-      where: {
-        clip: { video: { userId } },
-        deletedAt: null,
-        date: { gte: start, lt: end },
-      },
+      where: userEarningsWhereFor(userId, { date: { gte: start, lt: end } }),
       select: { amount: true, currency: true },
     });
 

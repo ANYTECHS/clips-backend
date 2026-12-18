@@ -135,6 +135,52 @@ export class AdminContractService {
     };
   }
 
+  /**
+   * Prepare the owner-only `upgrade(new_wasm_hash)` transaction (Issue #1460).
+   *
+   * Returns unsigned XDR; only the contract owner can sign and submit it. Run
+   * `migrate()` afterwards as described in docs/soroban-upgrades.md.
+   */
+  async prepareUpgradeTx(adminAddress: string, wasmHash: string) {
+    if (!/^[0-9a-fA-F]{64}$/.test(wasmHash)) {
+      throw new BadRequestException('wasmHash must be 64 hexadecimal characters');
+    }
+    const addressCheck = this.stellarService.validateAddress(adminAddress);
+    if (!addressCheck.valid) {
+      throw new BadRequestException(
+        `Invalid admin wallet address: ${addressCheck.message}`,
+      );
+    }
+
+    const server = new StellarSdk.rpc.Server(this.stellarService.rpcUrl);
+    const sourceAccount = await this.circuitBreakerService.execute(
+      this.sorobanCircuitBreakerConfig,
+      async () => server.getAccount(adminAddress),
+    );
+
+    const contract = new StellarSdk.Contract(this.CONTRACT_ID);
+    const op = contract.call(
+      'upgrade',
+      StellarSdk.xdr.ScVal.scvBytes(Buffer.from(wasmHash, 'hex')),
+    );
+
+    const tx = new StellarSdk.TransactionBuilder(sourceAccount, {
+      fee: '10000',
+      networkPassphrase: this.stellarService.networkPassphrase,
+    })
+      .addOperation(op)
+      .setTimeout(StellarSdk.TimeoutInfinite)
+      .build();
+
+    return {
+      xdr: tx.toXDR(),
+      action: 'upgrade',
+      wasmHash: wasmHash.toLowerCase(),
+      contractId: this.CONTRACT_ID,
+      network: this.stellarService.network,
+    };
+  }
+
   async prepareTokenFreezeTx(
     tokenId: number,
     adminAddress: string,
@@ -569,6 +615,116 @@ export class AdminContractService {
     return {
       contractId: this.CONTRACT_ID,
       version: String(version),
+    };
+  }
+
+  /**
+   * Query `get_approved(token_id)` (Issue #1473).
+   * Returns the approved address for a token, or null when none is set.
+   */
+  async getApproved(
+    tokenId: number,
+  ): Promise<{ tokenId: number; approved: string | null; contractId: string }> {
+    this.validateTokenId(tokenId);
+    const value = await this.callViewFunction('get_approved', [
+      StellarSdk.nativeToScVal(tokenId, { type: 'u32' }),
+    ]);
+    const approved =
+      value === null || value === undefined || String(value) === ''
+        ? null
+        : String(value);
+    return { tokenId, approved, contractId: this.CONTRACT_ID };
+  }
+
+  /**
+   * Query `is_approved_for_all(owner, operator)` (Issue #1473).
+   */
+  async isApprovedForAll(
+    owner: string,
+    operator: string,
+  ): Promise<{ owner: string; operator: string; approved: boolean }> {
+    const ownerCheck = this.stellarService.validateAddress(owner);
+    if (!ownerCheck.valid) {
+      throw new BadRequestException(
+        `Invalid owner wallet address: ${ownerCheck.message}`,
+      );
+    }
+    const operatorCheck = this.stellarService.validateAddress(operator);
+    if (!operatorCheck.valid) {
+      throw new BadRequestException(
+        `Invalid operator wallet address: ${operatorCheck.message}`,
+      );
+    }
+
+    const value = await this.callViewFunction('is_approved_for_all', [
+      StellarSdk.nativeToScVal(owner, { type: 'address' }),
+      StellarSdk.nativeToScVal(operator, { type: 'address' }),
+    ]);
+    return { owner, operator, approved: Boolean(value) };
+  }
+
+  /**
+   * Build an unsigned emergency_withdraw transaction for recovering
+   * accidentally stuck XLM from the NFT contract (Issue #1474).
+   *
+   * The admin signs and submits the returned XDR.
+   */
+  async prepareEmergencyWithdrawTx(
+    adminAddress: string,
+    toAddress: string,
+    amountStroops: string,
+  ) {
+    const adminCheck = this.stellarService.validateAddress(adminAddress);
+    if (!adminCheck.valid) {
+      throw new BadRequestException(
+        `Invalid admin wallet address: ${adminCheck.message}`,
+      );
+    }
+    const toCheck = this.stellarService.validateAddress(toAddress);
+    if (!toCheck.valid) {
+      throw new BadRequestException(
+        `Invalid destination wallet address: ${toCheck.message}`,
+      );
+    }
+
+    let amount: bigint;
+    try {
+      amount = BigInt(amountStroops);
+    } catch {
+      throw new BadRequestException('amountStroops must be an integer string');
+    }
+    if (amount <= 0n) {
+      throw new BadRequestException('amountStroops must be greater than zero');
+    }
+
+    const server = new StellarSdk.rpc.Server(this.stellarService.rpcUrl);
+    const sourceAccount = await this.circuitBreakerService.execute(
+      this.sorobanCircuitBreakerConfig,
+      async () => server.getAccount(adminAddress),
+    );
+
+    const contract = new StellarSdk.Contract(this.CONTRACT_ID);
+    const op = contract.call(
+      'emergency_withdraw',
+      StellarSdk.nativeToScVal(toAddress, { type: 'address' }),
+      StellarSdk.nativeToScVal(amount, { type: 'i128' }),
+    );
+
+    const tx = new StellarSdk.TransactionBuilder(sourceAccount, {
+      fee: '10000',
+      networkPassphrase: this.stellarService.networkPassphrase,
+    })
+      .addOperation(op)
+      .setTimeout(StellarSdk.TimeoutInfinite)
+      .build();
+
+    return {
+      xdr: tx.toXDR(),
+      action: 'emergency_withdraw',
+      to: toAddress,
+      amountStroops: amount.toString(),
+      contractId: this.CONTRACT_ID,
+      network: this.stellarService.network,
     };
   }
 }

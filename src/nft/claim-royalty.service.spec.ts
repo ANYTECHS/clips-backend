@@ -2,19 +2,27 @@ import { BadRequestException } from '@nestjs/common';
 
 const mockSimulateTransaction = jest.fn();
 const mockScValToNative = jest.fn();
+const mockGetAccount = jest.fn().mockResolvedValue({});
 
 jest.mock('@stellar/stellar-sdk', () => {
   const builder = {
     addOperation: jest.fn().mockReturnThis(),
     setTimeout: jest.fn().mockReturnThis(),
-    build: jest.fn().mockReturnValue({}),
+    build: jest
+      .fn()
+      .mockReturnValue({ toXDR: jest.fn().mockReturnValue('mock-xdr') }),
   };
   const sdk = {
     StrKey: {
-      isValidEd25519PublicKey: jest.fn((address: string) => address === 'GVALID'),
+      isValidEd25519PublicKey: jest.fn(
+        (address: string) => address === 'GVALID',
+      ),
     },
     rpc: {
-      Server: jest.fn().mockImplementation(() => ({ simulateTransaction: mockSimulateTransaction })),
+      Server: jest.fn().mockImplementation(() => ({
+        simulateTransaction: mockSimulateTransaction,
+        getAccount: mockGetAccount,
+      })),
     },
     Contract: jest.fn().mockImplementation(() => ({ call: jest.fn() })),
     Address: {
@@ -38,6 +46,7 @@ describe('ClaimRoyaltyService exact balances', () => {
     rpcUrl: 'https://soroban-testnet.stellar.org',
     networkPassphrase: 'Test SDF Network ; September 2015',
     network: 'testnet',
+    validateAddress: jest.fn(() => ({ valid: true })),
   };
   const circuitBreakerService = {
     execute: jest.fn((_config: unknown, action: () => unknown) => action()),
@@ -71,8 +80,9 @@ describe('ClaimRoyaltyService exact balances', () => {
   });
 
   it('rejects an invalid configured royalty recipient before querying', async () => {
-    await expect(service.getClaimableBalanceExact(42, 'not-a-stellar-address'))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.getClaimableBalanceExact(42, 'not-a-stellar-address'),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(mockSimulateTransaction).not.toHaveBeenCalled();
   });
 
@@ -99,5 +109,25 @@ describe('ClaimRoyaltyService exact balances', () => {
     await expect(service.getClaimableBalanceExact(42, 'GVALID')).resolves.toBe(
       0n,
     );
+  });
+
+  it('prepares claims with exact balances above Number.MAX_SAFE_INTEGER', async () => {
+    const balance = 9_007_199_254_740_992n;
+    mockScValToNative.mockReturnValue(balance);
+
+    await expect(
+      service.prepareClaimRoyaltiesTx(42, 'GVALID'),
+    ).resolves.toMatchObject({
+      tokenId: 42,
+      recipient: 'GVALID',
+      claimableBalance: balance.toString(),
+      xdr: 'mock-xdr',
+    });
+  });
+
+  it('rejects token IDs outside the contract u32 range', async () => {
+    await expect(
+      service.prepareClaimRoyaltiesTx(0x1_0000_0000, 'GVALID'),
+    ).rejects.toThrow('positive u32');
   });
 });

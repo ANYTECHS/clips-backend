@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrencyConversionService } from './currency-conversion.service';
 import { RedisService } from '../redis/redis.service';
 import { ConfigService } from '../config/config.service';
+import { EarningsCacheService } from './earnings-cache.service';
 
 describe('EarningsAggregationService soft delete', () => {
   let service: EarningsAggregationService;
@@ -36,6 +37,16 @@ describe('EarningsAggregationService soft delete', () => {
         {
           provide: ConfigService,
           useValue: { earningsCacheTtlSeconds: 3600, leaderboardEnabled: true },
+        },
+        {
+          provide: EarningsCacheService,
+          useValue: {
+            getSummary: jest.fn().mockResolvedValue(null),
+            setSummary: jest.fn(),
+            getTotal: jest.fn().mockResolvedValue(null),
+            setTotal: jest.fn(),
+            invalidate: jest.fn(),
+          },
         },
       ],
     }).compile();
