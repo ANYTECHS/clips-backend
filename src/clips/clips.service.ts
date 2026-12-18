@@ -22,6 +22,12 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaginatedResponseDto } from '../common/dtos/api-response.dto';
 import { buildPaginationArgs, clipListSelect } from '../prisma/query-helpers';
+import {
+  buildPaginationArgs,
+  clipListSelect,
+  clipOwnerInclude,
+  clipOwnerWhere,
+} from '../prisma/query-helpers';
 import { CloudinaryService } from './cloudinary.service';
 import {
   CLIP_GENERATION_JOB,
@@ -132,7 +138,7 @@ export class ClipsService {
     // Fetch clip and verify ownership.
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
-      select: { id: true, video: { select: { userId: true } } },
+      select: { id: true, ...clipOwnerInclude },
     });
 
     if (!clip) {
@@ -319,7 +325,7 @@ export class ClipsService {
   async validateClipOwnership(clipId: number, userId: number): Promise<void> {
     const clip = await this.prisma.clip.findUnique({
       where: { id: clipId },
-      select: { video: { select: { userId: true } } },
+      select: clipOwnerInclude,
     });
 
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
@@ -433,7 +439,7 @@ export class ClipsService {
         id: true,
         clipUrl: true,
         thumbnail: true,
-        video: { select: { userId: true } },
+        ...clipOwnerInclude,
       },
     });
 
@@ -637,14 +643,11 @@ export class ClipsService {
 
     // Production code: Find clips that belong to the user
     const clips = await this.prisma.clip.findMany({
-      where: {
-        id: { in: clipIds },
-        video: { userId },
-      },
+      where: clipOwnerWhere(userId, { id: { in: clipIds } }),
       select: {
         id: true,
         videoId: true,
-        video: { select: { userId: true } },
+        ...clipOwnerInclude,
       },
     });
 

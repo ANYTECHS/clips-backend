@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildCsvRow } from '../earnings/earnings-csv.util';
+import { userPayoutWhere } from '../prisma/query-helpers';
 
 // pdfkit CJS default export — same pattern as payout-receipt.service
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -106,13 +107,10 @@ export class PayoutExportService {
     }
 
     const rows = await this.prisma.payout.findMany({
-      where: {
+      where: userPayoutWhere(
         userId,
-        deletedAt: null,
-        ...(Object.keys(dateFilter).length > 0
-          ? { createdAt: dateFilter }
-          : {}),
-      },
+        Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {},
+      ),
       select: {
         id: true,
         amount: true,

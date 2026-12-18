@@ -16,7 +16,11 @@
  *  ✓ Defaults royaltyBps to 1000 when the clip has no royaltyBps set
  */
 
-import { NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { NftMintService } from './nft-mint.service';
 import {
   Account,
@@ -29,7 +33,7 @@ import {
 // ─── minimal stubs ──────────────────────────────────────────────────────────
 
 const VALID_WALLET = 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3';
-const CONTRACT_ID  = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4';
+const CONTRACT_ID = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4';
 const METADATA_URI = 'ipfs://QmTestCid';
 const NETWORK_PASSPHRASE = 'Test SDF Network ; September 2015';
 
@@ -58,6 +62,7 @@ function decodeMintXdr(xdrString: string) {
     royaltyBps: scValToNative(args[4]) as number,
     royaltyExtension: scValToNative(args[5]) as {
       recipients: Array<{ wallet: string; bps: number; label: string }>;
+      is_soulbound: boolean;
     },
     source: tx.source,
   };
@@ -102,8 +107,11 @@ function buildService(
   const prisma = {
     clip: {
       findUnique: jest.fn().mockResolvedValue(clip),
-      update:     jest.fn().mockResolvedValue(clip),
-      count:      jest.fn().mockResolvedValue(0),
+      update: jest.fn().mockResolvedValue(clip),
+      count: jest.fn().mockResolvedValue(0),
+    },
+    nftWalletMintCooldown: {
+      findUnique: jest.fn().mockResolvedValue(null),
     },
     nftCollection: {
       findUnique: jest.fn().mockResolvedValue({
@@ -118,9 +126,13 @@ function buildService(
   };
 
   const stellarService = {
-    validateAddress: jest.fn().mockReturnValue(
-      addressValid ? { valid: true } : { valid: false, message: 'Bad address' },
-    ),
+    validateAddress: jest
+      .fn()
+      .mockReturnValue(
+        addressValid
+          ? { valid: true }
+          : { valid: false, message: 'Bad address' },
+      ),
     network: 'testnet',
     networkPassphrase: NETWORK_PASSPHRASE,
     rpcUrl: 'https://soroban-testnet.stellar.org',
@@ -145,7 +157,7 @@ function buildService(
 
   const nftConfig = {
     creatorRoyaltyBps: 800,
-    platformWallet:    'GC7OHFPWPSWXL4HMN6TXAG54MTZSMJIASWHO6KVRQNHNCXEAHWDSGGC3',
+    platformWallet: 'GC7OHFPWPSWXL4HMN6TXAG54MTZSMJIASWHO6KVRQNHNCXEAHWDSGGC3',
     platformRoyaltyBps: 200,
   };
 
@@ -163,7 +175,13 @@ function buildService(
     nftConfig as any,
   );
 
-  return { service, prisma, stellarService, ipfsUploadService, nftMetadataService };
+  return {
+    service,
+    prisma,
+    stellarService,
+    ipfsUploadService,
+    nftMetadataService,
+  };
 }
 
 // ─── tests ───────────────────────────────────────────────────────────────────
@@ -178,8 +196,9 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
   it('throws BadRequestException when the wallet address is invalid', async () => {
     const { service } = buildService({}, { addressValid: false });
 
-    await expect(service.prepareMintTx(1, 'bad-address'))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.prepareMintTx(1, 'bad-address'),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   // ── clip lookup ──────────────────────────────────────────────────────────
@@ -187,8 +206,9 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
   it('throws NotFoundException when the clip does not exist', async () => {
     const { service } = buildService(null);
 
-    await expect(service.prepareMintTx(999, VALID_WALLET))
-      .rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.prepareMintTx(999, VALID_WALLET),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   // ── already minted ───────────────────────────────────────────────────────
@@ -196,8 +216,9 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
   it('throws ConflictException when the clip has already been minted', async () => {
     const { service } = buildService({ mintAddress: 'some-token-address' });
 
-    await expect(service.prepareMintTx(1, VALID_WALLET))
-      .rejects.toBeInstanceOf(ConflictException);
+    await expect(service.prepareMintTx(1, VALID_WALLET)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 
   // ── posted clip ───────────────────────────────────────────────────────────
@@ -205,8 +226,9 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
   it('throws BadRequestException when the clip has been posted to a platform', async () => {
     const { service } = buildService({ postStatus: { tiktok: 'posted' } });
 
-    await expect(service.prepareMintTx(1, VALID_WALLET))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.prepareMintTx(1, VALID_WALLET)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
   });
 
   // ── IPFS upload ───────────────────────────────────────────────────────────
@@ -221,7 +243,10 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
     // Second findUnique call (inside uploadMetadataToIPFS) should also
     // return a clip without a URI so the upload is triggered.
     prisma.clip.findUnique.mockResolvedValue(
-      makeClip({ metadataUri: null, clipUrl: 'https://cdn.example.com/clip.mp4' }),
+      makeClip({
+        metadataUri: null,
+        clipUrl: 'https://cdn.example.com/clip.mp4',
+      }),
     );
 
     const result = await service.prepareMintTx(1, VALID_WALLET);
@@ -243,8 +268,9 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
   it('throws BadRequestException when SOROBAN_NFT_CONTRACT_ID is not configured', async () => {
     const { service } = buildService({}, { contractId: '' });
 
-    await expect(service.prepareMintTx(1, VALID_WALLET))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.prepareMintTx(1, VALID_WALLET)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
   });
 
   // ── result shape ──────────────────────────────────────────────────────────
@@ -255,15 +281,31 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
     const result = await service.prepareMintTx(1, VALID_WALLET);
 
     expect(result).toMatchObject({
-      xdr:           expect.any(String),
-      network:       'testnet',
-      contractId:    CONTRACT_ID,
-      clipId:        1,
-      collectionId:  'viral-clips',
+      xdr: expect.any(String),
+      network: 'testnet',
+      contractId: CONTRACT_ID,
+      clipId: 1,
+      collectionId: 'viral-clips',
       walletAddress: VALID_WALLET,
-      metadataUri:   METADATA_URI,
-      royaltyBps:    1000,
+      metadataUri: METADATA_URI,
+      royaltyBps: 1000,
     });
+  });
+
+  it('encodes the soulbound flag in the mint extension and stores it per clip', async () => {
+    const { service, prisma } = buildService();
+
+    const result = await service.prepareMintTx(
+      1,
+      VALID_WALLET,
+      undefined,
+      true,
+    );
+
+    const updateData = prisma.clip.update.mock.calls[0][0].data;
+    expect(updateData.isSoulbound).toBe(true);
+    expect(result.isSoulbound).toBe(true);
+    expect(decodeMintXdr(result.xdr).royaltyExtension.is_soulbound).toBe(true);
   });
 
   it('XDR is a valid base64 Soroban transaction that invokes mint', async () => {
@@ -322,7 +364,6 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
     );
   });
 
-
   // ── database side-effect ──────────────────────────────────────────────────
 
   it('sets nftStatus to "minting" on the clip record', async () => {
@@ -333,13 +374,15 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
     expect(prisma.clip.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 1 },
-        data:  expect.objectContaining({ nftStatus: 'minting' }),
+        data: expect.objectContaining({ nftStatus: 'minting' }),
       }),
     );
   });
 
   it('assigns another supported collection in the mint XDR and clip record', async () => {
-    const { service, prisma } = buildService({ collectionId: 'podcast-highlights' });
+    const { service, prisma } = buildService({
+      collectionId: 'podcast-highlights',
+    });
     prisma.nftCollection.findUnique.mockResolvedValue({
       collectionId: 'podcast-highlights',
       name: 'Podcast Highlights',
@@ -373,8 +416,9 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
   it('rejects an unsupported collection ID before preparing the mint', async () => {
     const { service } = buildService();
 
-    await expect(service.prepareMintTx(1, VALID_WALLET, 'not-a-collection'))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.prepareMintTx(1, VALID_WALLET, 'not-a-collection'),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('rejects minting when the selected collection is at its supply limit', async () => {
@@ -389,8 +433,9 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
     });
     prisma.clip.count.mockResolvedValue(1);
 
-    await expect(service.prepareMintTx(1, VALID_WALLET))
-      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.prepareMintTx(1, VALID_WALLET)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
   });
 
   // ── royalty BPS default ───────────────────────────────────────────────────

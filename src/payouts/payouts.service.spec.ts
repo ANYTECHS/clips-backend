@@ -8,6 +8,7 @@ import { PayoutReceiptService } from './payout-receipt.service';
 import { FeeService } from './fee.service';
 import { PAYOUT_RETRY_QUEUE } from './payout-retry.queue';
 import { PayoutApprovalService } from './payout-approval.service';
+import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { EarningsService } from '../earnings/earnings.service';
 import { ConfigService } from '../config/config.service';
 import { CurrencyService } from '../common/services/currency.service';
@@ -65,8 +66,6 @@ describe('PayoutsService', () => {
   const mockPayoutReceiptService = {
     generateAndSendReceipt: jest.fn().mockResolvedValue(undefined),
   };
-
-  const mockEarningsService = {} as any;
 
   const mockFeeService = {
     calculateFee: jest.fn().mockResolvedValue({
@@ -150,12 +149,10 @@ describe('PayoutsService', () => {
           useValue: mockPayoutRetryQueue,
         },
         {
-          provide: EarningsService,
+          provide: EarningsAggregationService,
           useValue: {
-            processCreatorEarnings: jest.fn(),
-            invalidateUserEarningsCache: jest.fn(),
             // Derive the balance from the same aggregates requestPayout() uses.
-            getUserTotalEarnings: jest.fn(async () => {
+            getUserEarningsSummary: jest.fn(async () => {
               const earned = await mockPrismaService.earning.aggregate();
               const paidOut = await mockPrismaService.payout.aggregate();
               return {
@@ -164,6 +161,10 @@ describe('PayoutsService', () => {
               };
             }),
           },
+        },
+        {
+          provide: EarningsService,
+          useValue: { invalidateUserEarningsCache: jest.fn() },
         },
         {
           provide: ConfigService,

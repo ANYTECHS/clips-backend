@@ -43,6 +43,8 @@ import { NftStandardQueriesController } from './nft-standard-queries.controller'
 import { SorobanFeeEstimationService } from './soroban-fee-estimation.service';
 import { ClipsModule } from '../clips/clips.module';
 import { BlockchainModule } from '../blockchain/blockchain.module';
+import { BlacklistService } from '../blacklist.service';
+import { AdminBlacklistController } from './admin-blacklist.controller';
 
 @Module({
   imports: [
@@ -83,6 +85,7 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     NftCollectionService,
     NftStandardQueriesService,
     SorobanFeeEstimationService,
+    BlacklistService,
   ],
   controllers: [
     NftMintAuthorizationController,
@@ -92,6 +95,7 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     ClipRoyaltyController,
     SorobanContractController,
     AdminNftController,
+    AdminBlacklistController,
     NftCollectionController,
     NftStandardQueriesController,
   ],
@@ -119,6 +123,7 @@ import { BlockchainModule } from '../blockchain/blockchain.module';
     NftCollectionService,
     NftStandardQueriesService,
     SorobanFeeEstimationService,
+    BlacklistService,
   ],
 })
 export class NftModule {}

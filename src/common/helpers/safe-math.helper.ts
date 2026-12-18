@@ -105,6 +105,29 @@ export function checkedRoyaltyAmount(
 }
 
 /**
+ * Canonical royalty calculation helper.
+ *
+ * Calculates `floor(salePrice * royaltyBps / 10_000)` using checked BigInt
+ * arithmetic (safe rounding toward zero), matching Soroban contract semantics.
+ *
+ * @param salePrice  - Sale price in smallest units (non-negative safe integer).
+ * @param royaltyBps - Royalty rate in basis points (0 - 10_000).
+ * @returns Royalty amount, truncated toward zero.
+ */
+export function calculateRoyalty(
+  salePrice: number,
+  royaltyBps: number,
+): number {
+  return checkedRoyaltyAmount(salePrice, royaltyBps);
+}
+
+/**
+ * Snake_case alias for cross-language/Soroban naming parity.
+ */
+export const calculate_royalty = calculateRoyalty;
+
+
+/**
  * Computes a royalty from an exact Soroban-sized amount without converting
  * the amount through JavaScript's imprecise `number` representation.
  */

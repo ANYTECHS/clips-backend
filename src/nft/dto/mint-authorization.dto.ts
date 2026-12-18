@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { STELLAR_PUBLIC_KEY_REGEX } from '@clipcash/shared';
 
 export class AuthorizeMintDto {
   @ApiProperty({ example: 42, description: 'Clip ID to mint' })
@@ -13,7 +14,7 @@ export class AuthorizeMintDto {
   tokenId: number;
 
   @ApiProperty({ example: 'GABC...XYZ', description: 'Recipient Stellar wallet (G...)' })
-  @Matches(/^G[A-Z2-7]{55}$/)
+  @Matches(STELLAR_PUBLIC_KEY_REGEX)
   recipient: string;
 
   @ApiProperty({ example: 'ipfs://bafy.../metadata.json' })

@@ -4,6 +4,7 @@ import { CurrencyConversionService } from './currency-conversion.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { ConfigService } from '../config/config.service';
+import { EarningsCacheService } from './earnings-cache.service';
 import { Currency } from './earnings.types';
 
 describe('EarningsAggregationService - getEarningsByPlatform', () => {
@@ -36,6 +37,16 @@ describe('EarningsAggregationService - getEarningsByPlatform', () => {
           useValue: {
             earningsCacheTtlSeconds: 3600,
             leaderboardEnabled: false,
+          },
+        },
+        {
+          provide: EarningsCacheService,
+          useValue: {
+            getSummary: jest.fn().mockResolvedValue(null),
+            setSummary: jest.fn(),
+            getTotal: jest.fn().mockResolvedValue(null),
+            setTotal: jest.fn(),
+            invalidate: jest.fn(),
           },
         },
       ],

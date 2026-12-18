@@ -3,14 +3,18 @@ import {
   ValidatorConstraintInterface,
   ValidationArguments,
 } from 'class-validator';
+import { STELLAR_TX_HASH_REGEX } from '@clipcash/shared';
 
 /**
  * Stellar transaction hashes are SHA-256 digests represented as 64 lowercase
  * hexadecimal characters.  This validator enforces that format only — it does
  * not make a network call to check whether the transaction exists on-chain.
  * Keep existence checks in the service layer (e.g. StellarPayoutVerificationService).
+ *
+ * The regex is sourced from `@clipcash/shared` so the canonical format stays in
+ * one place, and re-exported here for existing callers.
  */
-export const STELLAR_TX_HASH_REGEX = /^[0-9a-f]{64}$/;
+export { STELLAR_TX_HASH_REGEX };
 
 @ValidatorConstraint({ name: 'isStellarTransactionHash', async: false })
 export class IsStellarTransactionHashConstraint

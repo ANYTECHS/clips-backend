@@ -5,21 +5,38 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrencyConversionService } from './currency-conversion.service';
 import { RedisService } from '../redis/redis.service';
 import { ConfigService } from '../config/config.service';
+import { EarningsCacheService } from './earnings-cache.service';
 import { Currency } from './earnings.types';
 
 describe('EarningsAggregationService', () => {
   let service: EarningsAggregationService;
   const findMany = jest.fn();
+  const earningAggregate = jest.fn();
+  const payoutAggregate = jest.fn();
   const payoutFindMany = jest.fn();
   const monthlyFindMany = jest.fn();
   const transaction = jest.fn((fn) => fn({ earning: { findMany } }));
+  const cacheMock = {
+    getSummary: jest.fn(),
+    setSummary: jest.fn(),
+    getTotal: jest.fn(),
+    setTotal: jest.fn(),
+    invalidate: jest.fn(),
+  };
 
   beforeEach(async () => {
     findMany.mockReset();
+    earningAggregate.mockReset();
+    payoutAggregate.mockReset();
     payoutFindMany.mockReset();
     payoutFindMany.mockResolvedValue([]);
     monthlyFindMany.mockReset();
     transaction.mockClear();
+    cacheMock.getSummary.mockReset().mockResolvedValue(null);
+    cacheMock.setSummary.mockReset();
+    cacheMock.getTotal.mockReset().mockResolvedValue(null);
+    cacheMock.setTotal.mockReset();
+    cacheMock.invalidate.mockReset();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -28,8 +45,8 @@ describe('EarningsAggregationService', () => {
           provide: PrismaService,
           useValue: {
             $transaction: transaction,
-            earning: { findMany },
-            payout: { findMany: payoutFindMany },
+            earning: { findMany, aggregate: earningAggregate },
+            payout: { findMany: payoutFindMany, aggregate: payoutAggregate },
             monthlyEarning: { findMany: monthlyFindMany },
           },
         },
@@ -58,6 +75,7 @@ describe('EarningsAggregationService', () => {
           provide: ConfigService,
           useValue: { earningsCacheTtlSeconds: 60, leaderboardEnabled: true },
         },
+        { provide: EarningsCacheService, useValue: cacheMock },
       ],
     }).compile();
 
@@ -77,6 +95,86 @@ describe('EarningsAggregationService', () => {
       expect(result.currency).toBe('USD');
       expect(result.breakdown).toEqual({ royalties: 100, subscriptions: 50 });
       expect(transaction).toHaveBeenCalled();
+    });
+  });
+
+  describe('getUserEarningsSummary', () => {
+    it('returns the cached summary without querying the database', async () => {
+      const cached = {
+        totalEarned: 100,
+        totalPaidOut: 50,
+        availableBalance: 50,
+        currency: 'USD',
+      };
+      cacheMock.getSummary.mockResolvedValueOnce(cached);
+
+      const result = await service.getUserEarningsSummary(1);
+
+      expect(result).toEqual(cached);
+      expect(earningAggregate).not.toHaveBeenCalled();
+    });
+
+    it('computes earned/paid/available from the database on cache miss', async () => {
+      earningAggregate.mockResolvedValue({
+        _sum: { amountInBaseCurrency: 200 },
+      });
+      payoutAggregate.mockResolvedValue({ _sum: { amount: 80 } });
+
+      const result = await service.getUserEarningsSummary(1);
+
+      expect(result).toEqual({
+        totalEarned: 200,
+        totalPaidOut: 80,
+        availableBalance: 120,
+        currency: 'USD',
+      });
+      expect(cacheMock.setSummary).toHaveBeenCalledWith(1, result);
+    });
+  });
+
+  describe('getUserTotalEarningsCached', () => {
+    it('returns the cached lightweight total', async () => {
+      cacheMock.getTotal.mockResolvedValueOnce({
+        total: 2500.5,
+        currency: 'USD',
+      });
+
+      const result = await service.getUserTotalEarningsCached(1);
+
+      expect(result).toEqual({ total: 2500.5, currency: 'USD' });
+      expect(earningAggregate).not.toHaveBeenCalled();
+    });
+
+    it('computes totals and populates the cache on miss', async () => {
+      earningAggregate.mockResolvedValue({
+        _sum: { amountInBaseCurrency: 1250.5 },
+      });
+
+      const result = await service.getUserTotalEarningsCached(1);
+
+      expect(result).toEqual({ total: 1250.5, currency: 'USD' });
+      expect(cacheMock.setTotal).toHaveBeenCalledWith(1, {
+        total: 1250.5,
+        currency: 'USD',
+      });
+    });
+  });
+
+  describe('getUserTotalEarningsFromDb', () => {
+    it('sums earnings in the base currency', async () => {
+      earningAggregate.mockResolvedValue({
+        _sum: { amountInBaseCurrency: 999 },
+      });
+
+      await expect(service.getUserTotalEarningsFromDb(1)).resolves.toBe(999);
+    });
+
+    it('defaults to zero when there are no earnings', async () => {
+      earningAggregate.mockResolvedValue({
+        _sum: { amountInBaseCurrency: null },
+      });
+
+      await expect(service.getUserTotalEarningsFromDb(1)).resolves.toBe(0);
     });
   });
 

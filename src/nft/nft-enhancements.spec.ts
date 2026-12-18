@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { NftService } from './nft.service';
 import { GasMetricsService } from './gas-metrics.service';
 import { NftConfig } from './nft.config';
@@ -16,7 +20,8 @@ describe('Soroban NFT Enhancements (#672, #686, #684, #683)', () => {
         {
           provide: NftConfig,
           useValue: {
-            platformWallet: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
+            platformWallet:
+              'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
             creatorRoyaltyBps: 1000,
             platformRoyaltyBps: 100,
           },
@@ -31,13 +36,25 @@ describe('Soroban NFT Enhancements (#672, #686, #684, #683)', () => {
   describe('Issue #672: Update Royalty Recipient', () => {
     it('allows updating royalty recipient and stores new address', async () => {
       const tokenId = '42';
-      const newRecipient = 'GBVP7D2V6X3L2K4J5H6G7F8E9D0C1B2A3Z4Y5X6W7V8U9T8R7Q6P5O4N';
+      const newRecipient =
+        'GBVP7D2V6X3L2K4J5H6G7F8E9D0C1B2A3Z4Y5X6W7V8U9T8R7Q6P5O4N';
 
-      const res = await nftService.updateRoyaltyRecipient(tokenId, newRecipient);
+      const res = await nftService.updateRoyaltyRecipient(
+        tokenId,
+        newRecipient,
+      );
 
       expect(res.tokenId).toBe(tokenId);
       expect(res.newRecipient).toBe(newRecipient);
       expect(res.updated).toBe(true);
+      expect(res.event).toEqual({
+        name: 'RoyaltyRecipientUpdated',
+        data: {
+          tokenId,
+          oldRecipient: null,
+          newRecipient,
+        },
+      });
 
       const stored = await nftService.getRoyaltyRecipient(tokenId);
       expect(stored).toBe(newRecipient);
@@ -45,14 +62,30 @@ describe('Soroban NFT Enhancements (#672, #686, #684, #683)', () => {
 
     it('rejects unauthorized update attempt when current recipient does not match', async () => {
       const tokenId = '43';
-      const originalRecipient = 'GBVP7D2V6X3L2K4J5H6G7F8E9D0C1B2A3Z4Y5X6W7V8U9T8R7Q6P5O4N';
-      const intruderAttempt = 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3';
+      const originalRecipient =
+        'GBVP7D2V6X3L2K4J5H6G7F8E9D0C1B2A3Z4Y5X6W7V8U9T8R7Q6P5O4N';
+      const intruderAttempt =
+        'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3';
 
       await nftService.updateRoyaltyRecipient(tokenId, originalRecipient);
+      const updatedRecipient = await nftService.updateRoyaltyRecipient(
+        tokenId,
+        intruderAttempt,
+        originalRecipient,
+      );
 
       await expect(
-        nftService.updateRoyaltyRecipient(tokenId, intruderAttempt, 'WRONG_RECIPIENT'),
+        nftService.updateRoyaltyRecipient(
+          tokenId,
+          intruderAttempt,
+          'WRONG_RECIPIENT',
+        ),
       ).rejects.toThrow(ForbiddenException);
+      expect(updatedRecipient.event.data).toMatchObject({
+        tokenId,
+        oldRecipient: originalRecipient,
+        newRecipient: intruderAttempt,
+      });
     });
   });
 
@@ -73,7 +106,8 @@ describe('Soroban NFT Enhancements (#672, #686, #684, #683)', () => {
     it('logs gas metrics when minting a clip', async () => {
       const mintRes = await nftService.mintClip({
         clipId: '101',
-        creatorWallet: 'GBVP7D2V6X3L2K4J5H6G7F8E9D0C1B2A3Z4Y5X6W7V8U9T8R7Q6P5O4N',
+        creatorWallet:
+          'GBVP7D2V6X3L2K4J5H6G7F8E9D0C1B2A3Z4Y5X6W7V8U9T8R7Q6P5O4N',
       });
 
       expect(mintRes.txHash).toBeDefined();

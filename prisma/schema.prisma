@@ -89,6 +89,7 @@ model Clip {
   duration      Float
   viralityScore Float?
   royaltyBps    Int?       @default(1000)
+  isSoulbound   Boolean    @default(false)
   selected      Boolean    @default(false)
   postStatus    Json?
   postedAt      DateTime?
@@ -117,6 +118,7 @@ model Clip {
 model NftCollection {
   collectionId String   @id
   name         String
+  symbol       String   @default("CLIP")
   description  String
   type         String
   metadata     Json     @default("{}")
@@ -153,7 +155,6 @@ model NftMintStatus {
   updatedAt        DateTime  @updatedAt
   clip             Clip      @relation(fields: [clipId], references: [id], onDelete: Cascade)
 
-  @@index([clipId])
   @@index([stage])
   @@index([permanentFailure])
 }
@@ -174,7 +175,6 @@ model ClipRoyalty {
   updatedAt        DateTime  @updatedAt
   clip             Clip      @relation(fields: [clipId], references: [id], onDelete: Cascade)
 
-  @@index([clipId])
   @@index([recipientAddress])
 }
 
@@ -571,7 +571,6 @@ model NftTransfer {
   createdAt     DateTime @default(now())
 
   @@unique([txHash, tokenId])
-  @@index([tokenId])
   @@index([transferredAt])
   @@index([tokenId, transferredAt])
 }
