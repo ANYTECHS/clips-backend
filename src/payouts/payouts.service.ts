@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PayoutReceiptService } from './payout-receipt.service';
+import { maskAddress } from '@clipcash/shared';
 import { EarningsAggregationService } from '../earnings/earnings-aggregation.service';
 import { FeeService } from './fee.service';
 import { PayoutApprovalService } from './payout-approval.service';
@@ -528,7 +529,9 @@ export class PayoutsService {
         found: verification.found,
         successful: verification.successful,
         confirmedAt: verification.confirmedAt,
-        destination: verification.destination,
+        destination: verification.destination
+          ? (() => { try { return maskAddress(verification.destination); } catch { return verification.destination.length > 10 ? `${verification.destination.slice(0,4)}...${verification.destination.slice(-4)}` : verification.destination; } })()
+          : undefined,
         transferredAmount: verification.transferredAmount,
       },
     };
