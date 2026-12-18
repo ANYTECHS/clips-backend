@@ -17,6 +17,9 @@ interface PaymentRecord {
   amount: string;
   /** Stellar address of the payment sender */
   from?: string;
+  /** Stellar address of the payment recipient */
+  to?: string;
+  destination?: string;
   /** Decoded memo text from the transaction */
   memo?: string;
   transaction_hash: string;
@@ -27,6 +30,7 @@ const PLAN_DURATION_DAYS: Record<string, number> = {
   basic: 30,
   pro: 30,
   elite: 30,
+  agency: 30,
 };
 
 @Injectable()
@@ -66,7 +70,11 @@ export class StellarPaymentListener
 
   onApplicationShutdown(): void {
     this.streamClose?.();
-    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.streamClose = undefined;
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
   }
 
   // ── Streaming (SSE via Horizon) ────────────────────────────────────────────
@@ -92,6 +100,7 @@ export class StellarPaymentListener
           onerror: (err) => {
             this.logger.error('Stellar stream error — falling back to polling', err);
             this.streamClose?.();
+            this.streamClose = undefined;
             this.startPolling();
           },
         });
@@ -104,6 +113,7 @@ export class StellarPaymentListener
   // ── Polling fallback ───────────────────────────────────────────────────────
 
   private startPolling(): void {
+    if (this.pollTimer) return;
     this.logger.log(
       `Polling Stellar payments every ${this.config.pollIntervalMs}ms`,
     );
@@ -136,8 +146,8 @@ export class StellarPaymentListener
    * Called for every incoming payment record (stream or poll).
    *
    * Steps:
-   *  1. Skip non-payment operations and wrong asset
-   *  2. Fetch the transaction to read the memo
+   *  1. Skip non-payment operations, wrong recipient, and wrong asset
+   *  2. Fetch the transaction to read the memo and verify success
    *  3. Match memo → pending Subscription (with stellarTxHash: null guard for idempotency)
    *  4. Match amount → plan
    *  5. Activate subscription + create SubscriptionRevenue record + Payout
@@ -148,6 +158,12 @@ export class StellarPaymentListener
 
     // Advance cursor so we never reprocess
     this.cursor = record.id;
+
+    // Destination check (ignore outgoing payments when receiverAddress is configured)
+    const destination = record.to ?? record.destination;
+    if (destination && this.config.receiverAddress && destination !== this.config.receiverAddress) {
+      return;
+    }
 
     // Asset check
     if (!this.isExpectedAsset(record)) return;
@@ -230,9 +246,9 @@ export class StellarPaymentListener
   // ── DB writes ──────────────────────────────────────────────────────────────
 
   /**
-  * Atomically claims a pending subscription and records its payment effects.
-  * The conditional update is the idempotency boundary: only one concurrent
-  * delivery can claim the pending subscription.
+   * Atomically claims a pending subscription and records its payment effects.
+   * The conditional update is the idempotency boundary: only one concurrent
+   * delivery can claim the pending subscription.
    *
    * @returns true if the subscription was activated; false if it was a duplicate.
    */
@@ -323,11 +339,15 @@ export class StellarPaymentListener
 
   /**
    * Fetch the memo text from the Horizon transaction endpoint.
-   * Returns undefined if the memo type is not 'text' or the call fails.
+   * Returns undefined if the transaction failed, memo type is not 'text', or the call fails.
    */
   private async fetchMemo(txHash: string): Promise<string | undefined> {
     try {
       const tx = await this.server.transactions().transaction(txHash).call();
+      if ((tx as { successful?: boolean }).successful === false) {
+        this.logger.warn(`Skipping unsuccessful Stellar tx ${txHash}`);
+        return undefined;
+      }
       if (tx.memo_type === 'text' && tx.memo) return tx.memo as string;
     } catch (err) {
       this.logger.error(`Failed to fetch tx ${txHash}`, err);
@@ -340,6 +360,9 @@ export class StellarPaymentListener
    * Stellar amounts have up to 7 decimal places.
    */
   private amountsMatch(received: string, expected: string): boolean {
-    return parseFloat(received) === parseFloat(expected);
+    return (
+      Math.round(parseFloat(received) * 1e7) ===
+      Math.round(parseFloat(expected) * 1e7)
+    );
   }
 }

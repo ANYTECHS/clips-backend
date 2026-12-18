@@ -4,11 +4,17 @@ import {
   IsNotEmpty,
   IsOptional,
   IsBoolean,
+  IsArray,
+  ArrayMaxSize,
+  ValidateNested,
   Min,
+  Max,
   Matches,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { NoDuplicates } from '../../common/validators/decorators';
+import { RoyaltyRecipientDto } from './nft-swagger.dto';
 
 /** @deprecated Use CreateMintPreparationDto */
 export type PrepareMintDto = CreateMintPreparationDto;
@@ -43,6 +49,53 @@ export class CreateMintPreparationDto {
   @IsString({ message: 'walletAddress must be a string' })
   @IsNotEmpty({ message: 'walletAddress (Stellar G-address) is required' })
   walletAddress: string;
+
+  @ApiPropertyOptional({
+    description: 'Creator royalty in basis points (0–1500). Defaults to collection/clip royaltyBps.',
+    example: 1000,
+    minimum: 0,
+    maximum: 1500,
+  })
+  @IsOptional()
+  @IsInt({ message: 'royaltyBps must be an integer' })
+  @Min(0, { message: 'royaltyBps must be at least 0 (0%)' })
+  @Max(1500, { message: 'royaltyBps must not exceed 1500 (15%)' })
+  @Type(() => Number)
+  royaltyBps?: number;
+
+  @ApiPropertyOptional({
+    description: 'Optional platform royalty share in basis points (0–10000).',
+    example: 100,
+    minimum: 0,
+    maximum: 10000,
+  })
+  @IsOptional()
+  @IsInt({ message: 'platformRoyaltyBps must be an integer' })
+  @Min(0, { message: 'platformRoyaltyBps must be at least 0' })
+  @Max(10000, { message: 'platformRoyaltyBps must not exceed 10000 (100%)' })
+  @Type(() => Number)
+  platformRoyaltyBps?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional additional royalty recipients encoded into the Soroban mint transaction. ' +
+      'Combined BPS across creator, platform, and additional recipients must not exceed 10000 (100%).',
+    type: [RoyaltyRecipientDto],
+    example: [
+      {
+        wallet: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN',
+        bps: 200,
+        label: 'collaborator',
+      },
+    ],
+  })
+  @IsOptional()
+  @IsArray({ message: 'recipients must be an array' })
+  @ArrayMaxSize(10, { message: 'recipients must not contain more than 10 items' })
+  @ValidateNested({ each: true })
+  @Type(() => RoyaltyRecipientDto)
+  @NoDuplicates({ message: 'recipients must not contain duplicate entries' })
+  recipients?: RoyaltyRecipientDto[];
 
   @ApiPropertyOptional({
     description: 'Mint this NFT as non-transferable (soulbound)',

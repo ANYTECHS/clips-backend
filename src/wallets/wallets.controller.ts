@@ -28,6 +28,10 @@ import {
   ApiBody,
   ApiForbiddenResponse,
   ApiTooManyRequestsResponse,
+  ApiBadGatewayResponse,
+  ApiServiceUnavailableResponse,
+  ApiExtraModels,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import { API_ERROR_SCHEMA } from '../common/dtos';
 import { Throttle } from '@nestjs/throttler';
@@ -39,10 +43,10 @@ import {
   WalletConnectionResponseDto,
   WalletDisconnectResponseDto,
 } from './dto/connect-wallet.dto';
+import { WalletBalanceResponseDto } from './dto/wallet-balance-response.dto';
 import { DEFAULT_CHAIN, SUPPORTED_CHAINS } from './chain.constants';
 import { WalletNftsQueryDto } from './dto/wallet-nfts-query.dto';
 import { WalletOwnershipGuard } from './guards/wallet-ownership.guard';
-import { WalletBalanceResult } from '../stellar/stellar.service';
 import { NftOwnershipService } from '../nft/nft-ownership.service';
 import { ParseStellarAddressPipe } from '../common/pipes';
 
@@ -51,6 +55,7 @@ interface AuthRequest extends Request {
 }
 
 @ApiTags('Wallets')
+@ApiExtraModels(WalletBalanceResponseDto)
 @ApiBearerAuth('access-token')
 @ApiUnauthorizedResponse({ description: 'Unauthorized', schema: API_ERROR_SCHEMA })
 @ApiInternalServerErrorResponse({ description: 'Internal server error', schema: API_ERROR_SCHEMA })
@@ -155,24 +160,12 @@ export class WalletsController {
       'Queries the Horizon server for the currently configured Stellar network (testnet or public/mainnet, per STELLAR_NETWORK).',
   })
   @ApiParam({ name: 'id', description: 'Wallet ID', type: 'number' })
-  @ApiResponse({
-    status: 200,
+  @ApiOkResponse({
     description: 'Balance retrieved successfully',
+    type: WalletBalanceResponseDto,
     content: {
       'application/json': {
-        schema: {
-          type: 'object',
-          properties: {
-            balance: {
-              type: 'number',
-              description: 'Available XLM balance',
-            },
-            warning: {
-              type: 'boolean',
-              description: 'True when balance is below 2 XLM',
-            },
-          },
-        },
+        schema: { $ref: getSchemaPath(WalletBalanceResponseDto) },
         examples: {
           sufficientBalance: {
             summary: 'Balance above the 2 XLM threshold',
@@ -187,19 +180,33 @@ export class WalletsController {
     },
   })
   @ApiBadRequestResponse({
-    description: 'Invalid wallet address stored on record',
+    description: 'Invalid wallet address stored on record or non-Stellar wallet chain',
+    schema: API_ERROR_SCHEMA,
   })
-  @ApiUnauthorizedResponse({ description: 'Unauthorized' })
+  @ApiUnauthorizedResponse({
+    description: 'Unauthorized',
+    schema: API_ERROR_SCHEMA,
+  })
   @ApiNotFoundResponse({
-    description: 'Wallet not found or Stellar account does not exist',
+    description: 'Wallet not found or Stellar account does not exist on Horizon',
+    schema: API_ERROR_SCHEMA,
   })
-  @ApiInternalServerErrorResponse({
+  @ApiTooManyRequestsResponse({
+    description: 'Too many requests — rate limit exceeded',
+    schema: API_ERROR_SCHEMA,
+  })
+  @ApiBadGatewayResponse({
     description: 'Horizon network request failed',
+    schema: API_ERROR_SCHEMA,
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Horizon service temporarily unavailable (circuit breaker open)',
+    schema: API_ERROR_SCHEMA,
   })
   async getBalance(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: AuthRequest,
-  ): Promise<WalletBalanceResult> {
+  ): Promise<WalletBalanceResponseDto> {
     return this.walletBalanceService.getBalance(id, req.user.userId);
   }
 

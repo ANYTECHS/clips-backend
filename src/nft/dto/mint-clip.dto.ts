@@ -4,13 +4,18 @@ import {
   IsOptional,
   IsUrl,
   IsBoolean,
+  IsArray,
+  ArrayMaxSize,
+  ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsValidRoyaltyBps,
   CLIP_ROYALTY_BPS_MAX,
+  NoDuplicates,
 } from '../../common/validators/decorators';
+import { RoyaltyRecipientDto } from './nft-swagger.dto';
 
 /** @deprecated Use CreateMintDto */
 export type MintClipDto = CreateMintDto;
@@ -74,10 +79,24 @@ export class CreateMintDto {
   platformRoyaltyBps?: number;
 
   @ApiPropertyOptional({
-    description: 'Optional additional royalty recipients.',
+    description:
+      'Optional additional royalty recipients. Combined BPS across all recipients must not exceed 10000 (100%).',
+    type: [RoyaltyRecipientDto],
+    example: [
+      {
+        wallet: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN',
+        bps: 200,
+        label: 'collaborator',
+      },
+    ],
   })
   @IsOptional()
-  recipients?: Array<{ wallet: string; bps: number; label: string }>;
+  @IsArray({ message: 'recipients must be an array' })
+  @ArrayMaxSize(10, { message: 'recipients must not contain more than 10 items' })
+  @ValidateNested({ each: true })
+  @Type(() => RoyaltyRecipientDto)
+  @NoDuplicates({ message: 'recipients must not contain duplicate entries' })
+  recipients?: RoyaltyRecipientDto[];
 
   @ApiPropertyOptional({
     description: 'Mint this NFT as non-transferable (soulbound)',

@@ -234,5 +234,48 @@ describe('NftService', () => {
         }),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('rejects duplicate royalty recipient wallets', () => {
+      expect(() =>
+        service.buildRoyalties('CREATOR_WALLET', 800, [
+          { wallet: 'CREATOR_WALLET', bps: 100, label: 'co-creator' },
+        ]),
+      ).toThrow(BadRequestException);
+    });
+
+    it('rejects royalty recipients with empty labels', () => {
+      expect(() =>
+        service.buildRoyalties('CREATOR_WALLET', 800, [
+          { wallet: 'CO_CREATOR_WALLET', bps: 100, label: '  ' },
+        ]),
+      ).toThrow(BadRequestException);
+    });
+  });
+
+  describe('batchMint', () => {
+    it('applies multiple royalty recipients across all batch mint items', async () => {
+      const creatorWallet =
+        'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3';
+      const collaboratorWallet =
+        'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN';
+
+      const result = await service.batchMint({
+        creatorWallet,
+        clips: [{ clipId: '201' }, { clipId: '202', isSoulbound: true }],
+        royaltyBps: 700,
+        recipients: [
+          { wallet: collaboratorWallet, bps: 200, label: 'collaborator' },
+        ],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.mintedCount).toBe(2);
+      expect(result.royalties).toHaveLength(3);
+      expect(result.royalties?.[2]).toMatchObject({
+        wallet: collaboratorWallet,
+        bps: 200,
+        label: 'collaborator',
+      });
+    });
   });
 });

@@ -20,7 +20,10 @@ import {
   NftMetadataService,
 } from '../nft/nft-metadata.service';
 import { IpfsUploadService } from '../nft/ipfs-upload.service';
-import { StellarService } from '../stellar/stellar.service';
+import {
+  LOW_BALANCE_THRESHOLD_XLM,
+  StellarService,
+} from '../stellar/stellar.service';
 import { NftConfig } from '../nft/nft.config';
 import { ContractPauseService } from '../blockchain/contract-pause.service';
 import { GasMetricsService } from '../nft/gas-metrics.service';
@@ -35,11 +38,19 @@ import {
   nativeToScVal,
   xdr,
 } from '@stellar/stellar-sdk';
+import type { RoyaltyRecipient } from '../nft/nft.service';
+import { checkedBpsAdd } from '../common/helpers/safe-math.helper';
 
 export interface UploadMetadataResult {
   clipId: number;
   cid: string;
   metadataUri: string;
+}
+
+export interface PrepareMintTxOptions {
+  royaltyBps?: number;
+  platformRoyaltyBps?: number;
+  recipients?: RoyaltyRecipient[];
 }
 
 export interface PrepareMintTxResult {
@@ -51,6 +62,7 @@ export interface PrepareMintTxResult {
   walletAddress: string;
   metadataUri: string;
   royaltyBps: number;
+  royalties: RoyaltyRecipient[];
   isSoulbound: boolean;
 }
 
@@ -180,6 +192,7 @@ export class NftMintService {
     walletAddress: string,
     collectionId?: string,
     isSoulbound = false,
+    options?: PrepareMintTxOptions,
   ): Promise<PrepareMintTxResult> {
     // Emergency pause blocks minting on the prepare/enqueue path too (#1465).
     await this.contractPauseService?.assertNotPaused();
@@ -237,15 +250,18 @@ export class NftMintService {
       ).metadataUri;
     }
 
-    const royaltyBps = collection.royaltyBps ?? clip.royaltyBps ?? 1000;
+    const royaltyBps =
+      options?.royaltyBps ?? collection.royaltyBps ?? clip.royaltyBps ?? 1000;
     const creatorRoyaltyBps = royaltyBps;
-    const platformRoyaltyBps = this.nftConfig.platformRoyaltyBps;
-    const totalBps = creatorRoyaltyBps + platformRoyaltyBps;
-    if (totalBps > 10000) {
-      throw new BadRequestException(
-        `Combined royalty (${totalBps} bps = ${creatorRoyaltyBps} creator + ${platformRoyaltyBps} platform) exceeds maximum of 10000 bps`,
-      );
-    }
+    const platformRoyaltyBps =
+      options?.platformRoyaltyBps ?? this.nftConfig.platformRoyaltyBps;
+
+    const royalties = this.buildAndValidateRoyalties(
+      walletAddress,
+      creatorRoyaltyBps,
+      platformRoyaltyBps,
+      options?.recipients,
+    );
 
     const contractId = process.env.SOROBAN_NFT_CONTRACT_ID ?? '';
     if (!contractId) {
@@ -263,7 +279,9 @@ export class NftMintService {
         isSoulbound,
         ...(collection.royaltyBps !== null
           ? { royaltyBps: collection.royaltyBps }
-          : {}),
+          : options?.royaltyBps !== undefined
+            ? { royaltyBps: options.royaltyBps }
+            : {}),
       },
     });
 
@@ -274,15 +292,13 @@ export class NftMintService {
       contractId,
       metadataUri,
       royaltyBps,
-      creatorRoyaltyBps,
-      platformWallet: this.nftConfig.platformWallet,
-      platformRoyaltyBps,
+      royalties,
       network: this.stellarService.network,
       isSoulbound,
     });
 
     this.logger.log(
-      `Mint XDR prepared — clip: ${clipId}, collection: ${selectedCollectionId}, wallet: ${walletAddress}, network: ${this.stellarService.network}, royaltyBps: ${royaltyBps}`,
+      `Mint XDR prepared — clip: ${clipId}, collection: ${selectedCollectionId}, wallet: ${walletAddress}, network: ${this.stellarService.network}, royaltyBps: ${royaltyBps}, recipients: ${royalties.length}`,
     );
 
     // Issue #1482 — record gas usage for mint operations.
@@ -297,6 +313,7 @@ export class NftMintService {
       walletAddress,
       metadataUri,
       royaltyBps,
+      royalties,
       isSoulbound,
     };
   }
@@ -309,6 +326,43 @@ export class NftMintService {
     if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
     if (clip.video.userId !== userId) {
       throw new ForbiddenException(`You do not own clip ${clipId}`);
+    }
+  }
+
+  async assertSufficientBalance(walletAddress: string): Promise<void> {
+    if (typeof this.stellarService.getWalletBalance !== 'function') {
+      return;
+    }
+    const validation = this.stellarService.validateAddress(walletAddress);
+    if (!validation.valid) {
+      return;
+    }
+    try {
+      let balance: number;
+      try {
+        const res = await this.stellarService.getWalletBalance(walletAddress);
+        balance = res.balance;
+      } catch (err) {
+        if (err instanceof NotFoundException) {
+          balance = 0;
+        } else {
+          throw err;
+        }
+      }
+      if (balance < LOW_BALANCE_THRESHOLD_XLM) {
+        throw new BadRequestException(
+          `Insufficient wallet balance to cover minting fees. ` +
+            `Your wallet has ${balance.toFixed(2)} XLM but at least ${LOW_BALANCE_THRESHOLD_XLM} XLM is recommended. ` +
+            `Top up your wallet and try again.`,
+        );
+      }
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      this.logger.warn(
+        `Balance pre-check skipped for wallet ${walletAddress}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -514,6 +568,81 @@ export class NftMintService {
     });
   }
 
+  private buildAndValidateRoyalties(
+    creatorWallet: string,
+    creatorRoyaltyBps: number,
+    platformRoyaltyBps: number,
+    additionalRecipients?: RoyaltyRecipient[],
+  ): RoyaltyRecipient[] {
+    if (!Number.isSafeInteger(creatorRoyaltyBps) || creatorRoyaltyBps < 0) {
+      throw new BadRequestException(
+        `Invalid creator royalty BPS: ${creatorRoyaltyBps}`,
+      );
+    }
+    if (!Number.isSafeInteger(platformRoyaltyBps) || platformRoyaltyBps < 0) {
+      throw new BadRequestException(
+        `Invalid platform royalty BPS: ${platformRoyaltyBps}`,
+      );
+    }
+
+    const royalties: RoyaltyRecipient[] = [
+      { wallet: creatorWallet, bps: creatorRoyaltyBps, label: 'creator' },
+      {
+        wallet: this.nftConfig.platformWallet,
+        bps: platformRoyaltyBps,
+        label: 'platform',
+      },
+    ];
+
+    const seenAdditional = new Set<string>();
+    for (const recipient of additionalRecipients ?? []) {
+      const addrCheck = this.stellarService.validateAddress(recipient.wallet);
+      if (!addrCheck.valid) {
+        throw new BadRequestException(
+          addrCheck.message ??
+            `Invalid royalty recipient Stellar address: ${recipient.wallet}`,
+        );
+      }
+      if (!recipient.label || !recipient.label.trim()) {
+        throw new BadRequestException(
+          `Royalty recipient label is required for wallet ${recipient.wallet}`,
+        );
+      }
+      if (!Number.isSafeInteger(recipient.bps) || recipient.bps < 0) {
+        throw new BadRequestException(
+          `Invalid royalty BPS for ${recipient.label}: ${recipient.bps}. Must be a non-negative integer.`,
+        );
+      }
+      if (
+        recipient.wallet === creatorWallet ||
+        recipient.wallet === this.nftConfig.platformWallet ||
+        seenAdditional.has(recipient.wallet)
+      ) {
+        throw new BadRequestException(
+          `Duplicate royalty recipient wallet: ${recipient.wallet}`,
+        );
+      }
+      seenAdditional.add(recipient.wallet);
+      royalties.push({
+        wallet: recipient.wallet,
+        bps: recipient.bps,
+        label: recipient.label.trim(),
+      });
+    }
+
+    let totalBps = 0;
+    for (const r of royalties) {
+      totalBps = checkedBpsAdd(totalBps, r.bps);
+    }
+    if (totalBps > 10000) {
+      throw new BadRequestException(
+        `Combined royalty (${totalBps} bps) exceeds maximum of 10000 bps`,
+      );
+    }
+
+    return royalties;
+  }
+
   private async buildMintXdr(params: {
     clipId: number;
     collectionId: string;
@@ -522,9 +651,7 @@ export class NftMintService {
     metadataUri: string;
     royaltyBps: number;
     isSoulbound: boolean;
-    creatorRoyaltyBps: number;
-    platformWallet: string;
-    platformRoyaltyBps: number;
+    royalties: RoyaltyRecipient[];
     network: string;
   }): Promise<string> {
     const mapOf = (entries: Array<[string, xdr.ScVal]>): xdr.ScVal =>
@@ -538,26 +665,21 @@ export class NftMintService {
         ),
       );
 
-    const recipientsVec = xdr.ScVal.scvVec([
-      mapOf([
-        ['wallet', nativeToScVal(params.walletAddress, { type: 'address' })],
-        ['bps', nativeToScVal(params.creatorRoyaltyBps, { type: 'u32' })],
-        ['label', nativeToScVal('creator', { type: 'string' })],
-      ]),
-      mapOf([
-        ['wallet', nativeToScVal(params.platformWallet, { type: 'address' })],
-        ['bps', nativeToScVal(params.platformRoyaltyBps, { type: 'u32' })],
-        ['label', nativeToScVal('platform', { type: 'string' })],
-      ]),
-    ]);
+    const recipientsVec = xdr.ScVal.scvVec(
+      params.royalties.map((recipient) =>
+        mapOf([
+          ['wallet', nativeToScVal(recipient.wallet, { type: 'address' })],
+          ['bps', nativeToScVal(recipient.bps, { type: 'u32' })],
+          ['label', nativeToScVal(recipient.label, { type: 'string' })],
+        ]),
+      ),
+    );
 
     // TokenData extension stored on-chain. The original backend Clip ID is
     // persisted alongside royalties so every NFT has a direct, queryable link
     // back to its ClipCash database record (Issue #1472).
     const royaltyExtension = mapOf([
       ['clip_id', nativeToScVal(String(params.clipId), { type: 'string' })],
-      ['recipients', recipientsVec],
-    const royaltyExtension = mapOf([
       ['recipients', recipientsVec],
       ['is_soulbound', nativeToScVal(params.isSoulbound, { type: 'bool' })],
     ]);

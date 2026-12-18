@@ -35,10 +35,6 @@ export class UpdateRoyaltyRecipientResponseDto {
   updated!: boolean;
 
   @ApiProperty({
-    example: 'RoyaltyRecipientUpdated',
-    description: 'Name of the Soroban event emitted for this update',
-  })
-  event!: string;
     description: 'Transparent event payload emitted for this recipient change',
     example: {
       name: 'RoyaltyRecipientUpdated',

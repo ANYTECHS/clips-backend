@@ -49,7 +49,6 @@ const prismaMock = {
       maxSupply: null,
       contractAddress: 'CCONTRACTADDRESS',
     }),
-    }),
   },
   nftWalletMintCooldown: {
     findUnique: jest.fn().mockResolvedValue(null),
@@ -94,8 +93,7 @@ const stellarServiceMock = {
 
 const nftConfigMock = {
   creatorRoyaltyBps: 1000,
-  platformRoyaltyBps: 100,
-  platformWallet: 'GPLATFORMWALLET000000000000000000000000000000000000000000',
+  platformRoyaltyBps: 200,
   nftMintWalletCooldownSeconds: 60,
   platformWallet: 'GC7OHFPWPSWXL4HMN6TXAG54MTZSMJIASWHO6KVRQNHNCXEAHWDSGGC3',
 };

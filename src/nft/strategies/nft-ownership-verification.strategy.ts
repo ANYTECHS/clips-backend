@@ -59,17 +59,71 @@ export class SorobanOwnerOfVerificationStrategy implements NftOwnershipVerificat
     private readonly networkPassphrase: string,
   ) {}
 
+  private extractReturnScVal(simulation: unknown): StellarSdk.xdr.ScVal | null {
+    const sim = simulation as {
+      result?: { retval?: StellarSdk.xdr.ScVal };
+      results?: Array<{ xdr?: string }>;
+    };
+    if (sim.result?.retval) {
+      return sim.result.retval;
+    }
+    const legacyXdr = sim.results?.[0]?.xdr;
+    if (legacyXdr) {
+      return StellarSdk.xdr.ScVal.fromXDR(legacyXdr, 'base64');
+    }
+    return null;
+  }
+
+  private isSimulationFailure(simulation: unknown): string | null {
+    if (
+      typeof StellarSdk.rpc?.Api?.isSimulationError === 'function' &&
+      StellarSdk.rpc.Api.isSimulationError(
+        simulation as StellarSdk.rpc.Api.SimulateTransactionResponse,
+      )
+    ) {
+      return String(
+        (simulation as { error?: unknown }).error ?? 'Simulation failed',
+      );
+    }
+    if (
+      simulation &&
+      typeof simulation === 'object' &&
+      'error' in simulation &&
+      (simulation as { error?: unknown }).error
+    ) {
+      return String((simulation as { error?: unknown }).error);
+    }
+    return null;
+  }
+
   async verifyOwnership(
     contractId: string,
     tokenId: string,
     walletAddress: string,
   ): Promise<OwnershipVerificationResult> {
+    let parsedTokenId: bigint;
+    try {
+      const trimmed = tokenId?.trim();
+      if (!trimmed || !/^[1-9]\d*$/.test(trimmed)) {
+        return {
+          isOwner: false,
+          error: `Invalid NFT identifier "${tokenId}": must be a positive integer`,
+        };
+      }
+      parsedTokenId = BigInt(trimmed);
+    } catch {
+      return {
+        isOwner: false,
+        error: `Invalid NFT identifier "${tokenId}": must be a positive integer`,
+      };
+    }
+
     const server = new StellarSdk.rpc.Server(this.rpcUrl);
     const contract = new StellarSdk.Contract(contractId);
 
     const op = contract.call(
       'owner_of',
-      StellarSdk.nativeToScVal(BigInt(tokenId), { type: 'u128' }),
+      StellarSdk.nativeToScVal(parsedTokenId, { type: 'u64' }),
     );
 
     const sourceAccount = new StellarSdk.Account(walletAddress, '0');
@@ -83,26 +137,29 @@ export class SorobanOwnerOfVerificationStrategy implements NftOwnershipVerificat
 
     const simulation = await server.simulateTransaction(tx);
 
-    if ('error' in simulation && simulation.error) {
+    const simError = this.isSimulationFailure(simulation);
+    if (simError) {
       return {
         isOwner: false,
-        error: `Simulation failed: ${simulation.error}`,
+        error: `Simulation failed: ${simError}`,
       };
     }
 
-    const results = (simulation as { results?: Array<{ xdr?: string }> })
-      .results;
-    if (!results || results.length === 0) {
+    const returnValue = this.extractReturnScVal(simulation);
+    if (!returnValue) {
       return { isOwner: false, error: 'No simulation results returned' };
     }
 
-    const result = results[0];
-    if (!result.xdr) {
-      return { isOwner: false, error: 'Missing result XDR' };
+    if (returnValue.switch() === StellarSdk.xdr.ScValType.scvVoid()) {
+      return { isOwner: false, error: 'NFT token not found on-chain' };
     }
 
-    const returnValue = StellarSdk.xdr.ScVal.fromXDR(result.xdr, 'base64');
-    const ownerAddress = StellarSdk.scValToNative(returnValue) as string;
+    const decoded = StellarSdk.scValToNative(returnValue);
+    if (!decoded || typeof decoded !== 'string') {
+      return { isOwner: false, error: 'NFT token not found on-chain' };
+    }
+
+    const ownerAddress = decoded;
     const isOwner = ownerAddress === walletAddress;
 
     return {
@@ -116,13 +173,24 @@ export class SorobanOwnerOfVerificationStrategy implements NftOwnershipVerificat
     contractId: string,
     tokenId: string,
   ): Promise<string | null> {
+    let parsedTokenId: bigint;
+    try {
+      const trimmed = tokenId?.trim();
+      if (!trimmed || !/^[1-9]\d*$/.test(trimmed)) {
+        return null;
+      }
+      parsedTokenId = BigInt(trimmed);
+    } catch {
+      return null;
+    }
+
     const server = new StellarSdk.rpc.Server(this.rpcUrl);
     const contract = new StellarSdk.Contract(contractId);
 
     // Using u64 to match the Rust contract definition of token_id
     const op = contract.call(
       'owner_of',
-      StellarSdk.nativeToScVal(BigInt(tokenId), { type: 'u64' }),
+      StellarSdk.nativeToScVal(parsedTokenId, { type: 'u64' }),
     );
 
     // Provide a dummy source account for the simulation
@@ -137,21 +205,23 @@ export class SorobanOwnerOfVerificationStrategy implements NftOwnershipVerificat
 
     const simulation = await server.simulateTransaction(tx);
 
-    if ('error' in simulation && simulation.error) {
+    if (this.isSimulationFailure(simulation)) {
       return null;
     }
 
-    const results = (simulation as { results?: Array<{ xdr?: string }> }).results;
-    if (!results || results.length === 0 || !results[0].xdr) {
+    const returnValue = this.extractReturnScVal(simulation);
+    if (!returnValue) {
       return null;
     }
 
     try {
-      const returnValue = StellarSdk.xdr.ScVal.fromXDR(results[0].xdr, 'base64');
       if (returnValue.switch() === StellarSdk.xdr.ScValType.scvVoid()) {
         return null;
       }
-      return StellarSdk.scValToNative(returnValue) as string;
+      const nativeOwner = StellarSdk.scValToNative(returnValue);
+      return typeof nativeOwner === 'string' && nativeOwner.length > 0
+        ? nativeOwner
+        : null;
     } catch {
       return null;
     }
@@ -238,16 +308,16 @@ export class SorobanOwnerOfVerificationStrategy implements NftOwnershipVerificat
         .build();
 
       const simulation = await server.simulateTransaction(tx);
-      if ('error' in simulation && simulation.error) {
-        throw new Error(String(simulation.error));
+      const simError = this.isSimulationFailure(simulation);
+      if (simError) {
+        throw new Error(simError);
       }
 
-      const results = (simulation as { results?: Array<{ xdr?: string }> }).results;
-      if (!results?.[0]?.xdr) {
+      const returnValue = this.extractReturnScVal(simulation);
+      if (!returnValue) {
         throw new Error('No simulation result from get_user_tokens');
       }
 
-      const returnValue = StellarSdk.xdr.ScVal.fromXDR(results[0].xdr, 'base64');
       const native = StellarSdk.scValToNative(returnValue);
       return this.decodePaginatedTokens(native, effectiveLimit, effectiveCursor);
     } catch {

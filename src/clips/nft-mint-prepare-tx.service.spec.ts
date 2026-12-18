@@ -327,18 +327,19 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
     expect(decoded.royaltyBps).toBe(1000);
   });
 
-  it('includes both creator and platform recipients in royalty_extension', async () => {
+  it('includes both creator and platform recipients in royaltyExtension', async () => {
     const { service } = buildService();
 
-    const { xdr } = await service.prepareMintTx(1, VALID_WALLET);
+    const { xdr, royalties } = await service.prepareMintTx(1, VALID_WALLET);
     const decoded = decodeMintXdr(xdr);
 
     const { recipients } = decoded.royaltyExtension;
     expect(recipients).toHaveLength(2);
+    expect(royalties).toHaveLength(2);
 
     expect(recipients.find((r) => r.label === 'creator')).toMatchObject({
       wallet: VALID_WALLET,
-      bps: 800,
+      bps: 1000,
       label: 'creator',
     });
     expect(recipients.find((r) => r.label === 'platform')).toMatchObject({
@@ -346,14 +347,49 @@ describe('NftMintService.prepareMintTx (Issue #749)', () => {
       bps: 200,
       label: 'platform',
     });
-    const creatorRecipient = decoded.royalty_extension.recipients.find(
-      (r: { label: string }) => r.label === 'creator',
+  });
+
+  it('encodes additional royalty recipients into royaltyExtension XDR and result', async () => {
+    const { service } = buildService();
+    const collaborator = 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN';
+
+    const result = await service.prepareMintTx(
+      1,
+      VALID_WALLET,
+      undefined,
+      false,
+      {
+        royaltyBps: 700,
+        platformRoyaltyBps: 150,
+        recipients: [{ wallet: collaborator, bps: 250, label: 'collaborator' }],
+      },
     );
-    const platformRecipient = decoded.royalty_extension.recipients.find(
-      (r: { label: string }) => r.label === 'platform',
-    );
-    expect(creatorRecipient.bps).toBe(1000);
-    expect(platformRecipient.bps).toBe(200);
+
+    const decoded = decodeMintXdr(result.xdr);
+    expect(result.royaltyBps).toBe(700);
+    expect(result.royalties).toHaveLength(3);
+    expect(decoded.royaltyExtension.recipients).toHaveLength(3);
+    expect(decoded.royaltyExtension.recipients).toEqual([
+      { wallet: VALID_WALLET, bps: 700, label: 'creator' },
+      {
+        wallet: 'GC7OHFPWPSWXL4HMN6TXAG54MTZSMJIASWHO6KVRQNHNCXEAHWDSGGC3',
+        bps: 150,
+        label: 'platform',
+      },
+      { wallet: collaborator, bps: 250, label: 'collaborator' },
+    ]);
+  });
+
+  it('rejects mint preparation when additional recipients push total royalty above 10000 bps', async () => {
+    const { service } = buildService({ royaltyBps: 1000 });
+    const collaborator = 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN';
+
+    await expect(
+      service.prepareMintTx(1, VALID_WALLET, undefined, false, {
+        royaltyBps: 1000,
+        recipients: [{ wallet: collaborator, bps: 9000, label: 'collaborator' }],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('rejects mint preparation when combined creator and platform royalty exceeds 10000 bps', async () => {

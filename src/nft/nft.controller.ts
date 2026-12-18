@@ -34,6 +34,7 @@ import {
   ApiOkResponse,
   ApiServiceUnavailableResponse,
   ApiTooManyRequestsResponse,
+  ApiExtraModels,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
@@ -68,6 +69,7 @@ import {
   NftOwnerResponseDto,
   WalletNftsResponseDto,
   NftMintResponseDto,
+  RoyaltyRecipientDto,
 } from './dto/nft-swagger.dto';
 import {
   RoyaltyQueryResponseDto,
@@ -203,6 +205,7 @@ import {
 } from './nft-collections.constants';
 
 @ApiTags('NFTs')
+@ApiExtraModels(RoyaltyRecipientDto)
 @ApiInternalServerErrorResponse({ description: 'Internal server error' })
 @Controller('nfts')
 export class NftController {
@@ -233,8 +236,8 @@ export class NftController {
   ) {}
 
   @Auth()
-  @UseGuards(NftMintGuard)
   @Get(':id/owner')
+  @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Get the current owner of an NFT',
     description:
@@ -247,6 +250,7 @@ export class NftController {
     type: NftOwnerResponseDto,
   })
   @ApiBadRequestResponse({ description: 'Invalid token ID format' })
+  @ApiUnauthorizedResponse({ description: 'Unauthorized — Bearer JWT required' })
   async getOwner(
     @Param('id', ParseIntPipe) id: number,
   ): Promise<NftOwnerResponseDto> {
@@ -571,6 +575,15 @@ export class NftController {
               error: 'Bad Request',
             },
           },
+          insufficientBalance: {
+            summary: 'Insufficient XLM balance for minting fees',
+            value: {
+              statusCode: 400,
+              message:
+                'Insufficient wallet balance to cover minting fees. Your wallet has 0.50 XLM but at least 2 XLM is recommended. Top up your wallet and try again.',
+              error: 'Bad Request',
+            },
+          },
         },
       },
     },
@@ -705,6 +718,9 @@ export class NftController {
       creatorWallet: dto.creatorWallet,
       metadataUri,
       royaltyBps: dto.royaltyBps ?? collection.royaltyBps ?? undefined,
+      platformRoyaltyBps: dto.platformRoyaltyBps,
+      recipients: dto.recipients,
+      isSoulbound: dto.isSoulbound,
     });
     await this.nftMintService.recordSuccessfulMint(dto.creatorWallet);
     return result;
@@ -730,7 +746,7 @@ export class NftController {
   })
   @ApiBadRequestResponse({
     description:
-      'Mismatched arrays, invalid payload, or batch size exceeded limit. ' +
+      'Mismatched arrays, invalid payload, insufficient creator wallet XLM balance (< 2 XLM), or batch size exceeded limit. ' +
       'Individual clips that cannot be minted — including clips already posted ' +
       'to a social platform (Issue #764) — are reported per-clip in ' +
       '`partialFailures` rather than failing the whole batch.',
@@ -755,6 +771,7 @@ export class NftController {
       }
       await this.nftMintService.validateClipOwner(clipId, userId);
     }
+    await this.nftMintService.assertSufficientBalance(dto.creatorWallet);
     await this.nftMintService.assertMintCooldown(dto.creatorWallet);
     const result = await this.nftService.batchMintClips(dto);
     if (result.mintedCount > 0) {
@@ -830,7 +847,7 @@ export class NftController {
   })
   @ApiBadRequestResponse({
     description:
-      'Invalid clipId, walletAddress, or collectionId; unsupported collection; exhausted collection supply; clip not ready; or posted clip.',
+      'Invalid clipId, walletAddress, or collectionId; unsupported collection; exhausted collection supply; clip not ready; posted clip; or insufficient wallet XLM balance (< 2 XLM).',
     type: NftPrepareMintBadRequestDto,
   })
   @ApiUnauthorizedResponse({
@@ -891,11 +908,25 @@ export class NftController {
       );
     }
 
+    const hasRoyaltyOptions =
+      dto.royaltyBps !== undefined ||
+      dto.platformRoyaltyBps !== undefined ||
+      (dto.recipients !== undefined && dto.recipients.length > 0);
+
     return this.nftMintService.prepareMintTx(
       dto.clipId,
       dto.walletAddress,
       dto.collectionId,
       dto.isSoulbound ?? false,
+      ...(hasRoyaltyOptions
+        ? [
+            {
+              royaltyBps: dto.royaltyBps,
+              platformRoyaltyBps: dto.platformRoyaltyBps,
+              recipients: dto.recipients,
+            },
+          ]
+        : []),
     );
   }
 
@@ -920,7 +951,10 @@ export class NftController {
     description: 'Mint job enqueued; returns jobId for status tracking',
     type: MintEnqueueResponseDto,
   })
-  @ApiBadRequestResponse({ description: 'Invalid mint payload' })
+  @ApiBadRequestResponse({
+    description:
+      'Invalid mint payload, clip not eligible for minting, or insufficient wallet XLM balance (< 2 XLM)',
+  })
   @ApiUnauthorizedResponse({
     description: 'Unauthorized — Bearer JWT required',
   })
@@ -958,6 +992,10 @@ export class NftController {
       walletAddress: dto.creatorWallet,
       userId,
       collectionId: dto.collectionId,
+      isSoulbound: dto.isSoulbound,
+      royaltyBps: dto.royaltyBps,
+      platformRoyaltyBps: dto.platformRoyaltyBps,
+      recipients: dto.recipients,
     });
   }
 
@@ -1039,20 +1077,50 @@ export class NftController {
   @ApiOperation({
     summary: 'Verify on-chain NFT ownership',
     description:
-      'Checks whether the given Stellar wallet owns the NFT token via Soroban owner_of. ' +
-      'Returns { valid: true } when the wallet owns the token, or { valid: false, error: string } otherwise. ' +
+      'Checks whether the given Stellar wallet owns the NFT token via the Soroban contract `owner_of` call. ' +
+      'Returns `{ owner: true, message: "Wallet owns NFT", valid: true }` when the wallet owns the token, ' +
+      'or `{ owner: false, message: "Wallet does not own NFT", valid: false, error }` when owned by another wallet. ' +
       'Queries the currently configured Stellar network (testnet or public/mainnet, per STELLAR_NETWORK).',
   })
   @ApiBody({ type: VerifyNftOwnershipDto })
-  @ApiResponse({
-    status: 200,
-    description: 'Ownership check result (boolean response)',
+  @ApiOkResponse({
+    description: 'Ownership check completed successfully',
     type: NftOwnershipResultDto,
+    content: {
+      'application/json': {
+        schema: { $ref: '#/components/schemas/NftOwnershipResultDto' },
+        examples: {
+          owned: {
+            summary: 'Wallet owns the NFT on-chain',
+            value: {
+              owner: true,
+              message: 'Wallet owns NFT',
+              valid: true,
+            },
+          },
+          notOwned: {
+            summary: 'Wallet does not own the NFT on-chain',
+            value: {
+              owner: false,
+              message: 'Wallet does not own NFT',
+              valid: false,
+              error: 'NFT is not owned by the specified wallet',
+            },
+          },
+        },
+      },
+    },
   })
   @ApiBadRequestResponse({
-    description: 'Invalid mint address or wallet address format',
+    description: 'Invalid mintAddress (token ID) or Stellar walletAddress format',
   })
   @ApiNotFoundResponse({ description: 'NFT token not found on-chain' })
+  @ApiTooManyRequestsResponse({
+    description: 'Too many requests — rate limit exceeded',
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Soroban RPC service temporarily unavailable (circuit breaker open)',
+  })
   @ApiInternalServerErrorResponse({
     description: 'Soroban RPC or contract query failure',
   })

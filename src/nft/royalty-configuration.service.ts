@@ -183,4 +183,84 @@ export class RoyaltyConfigurationService {
       },
     ];
   }
+
+  buildMultiRecipientRoyaltyMap(
+    creatorWallet: string,
+    clipRoyaltyBps?: number | null,
+    additionalRecipients: Array<{ wallet: string; bps: number; label: string }> = [],
+    options?: {
+      creatorLabel?: string;
+      royaltyDescription?: string;
+      platformRoyaltyBps?: number;
+    },
+  ): RoyaltyMapEntry[] {
+    const creatorRoyaltyBps = this.getCreatorRoyaltyBps(clipRoyaltyBps);
+    const platformWallet = this.getPlatformWallet();
+    const platformBps =
+      options?.platformRoyaltyBps ?? this.getPlatformRoyaltyBps();
+
+    this.validatePlatformRoyaltyBps(platformBps);
+
+    const seenWallets = new Set<string>([creatorWallet, platformWallet]);
+    let totalBps = checkedBpsAdd(creatorRoyaltyBps, platformBps);
+
+    const entries: RoyaltyMapEntry[] = [
+      {
+        key: StellarSdk.Address.fromString(creatorWallet).toScVal(),
+        value: StellarSdk.nativeToScVal(creatorRoyaltyBps, { type: 'u32' }),
+        label: options?.creatorLabel ?? 'Creator',
+        description:
+          options?.royaltyDescription ??
+          `${(creatorRoyaltyBps / 100).toFixed(1)}% creator royalty + ${(platformBps / 100).toFixed(1)}% platform fee on every secondary sale.`,
+      },
+      {
+        key: StellarSdk.Address.fromString(platformWallet).toScVal(),
+        value: StellarSdk.nativeToScVal(platformBps, { type: 'u32' }),
+        label: 'Platform',
+        description: `${(platformBps / 100).toFixed(1)}% platform fee`,
+      },
+    ];
+
+    for (const recipient of additionalRecipients) {
+      if (
+        !recipient.wallet ||
+        !StellarSdk.StrKey.isValidEd25519PublicKey(recipient.wallet)
+      ) {
+        throw new BadRequestException(
+          `Invalid Stellar wallet address for royalty recipient: ${recipient.wallet}`,
+        );
+      }
+      if (!recipient.label || !recipient.label.trim()) {
+        throw new BadRequestException(
+          `Royalty recipient label is required for wallet ${recipient.wallet}`,
+        );
+      }
+      if (!Number.isInteger(recipient.bps) || recipient.bps < 0) {
+        throw new BadRequestException(
+          `Invalid royalty BPS for ${recipient.label}: ${recipient.bps}. Must be a non-negative integer.`,
+        );
+      }
+      if (seenWallets.has(recipient.wallet)) {
+        throw new BadRequestException(
+          `Duplicate royalty recipient wallet: ${recipient.wallet}`,
+        );
+      }
+      seenWallets.add(recipient.wallet);
+      totalBps = checkedBpsAdd(totalBps, recipient.bps);
+      entries.push({
+        key: StellarSdk.Address.fromString(recipient.wallet).toScVal(),
+        value: StellarSdk.nativeToScVal(recipient.bps, { type: 'u32' }),
+        label: recipient.label.trim(),
+        description: `${(recipient.bps / 100).toFixed(1)}% ${recipient.label.trim()} royalty`,
+      });
+    }
+
+    if (totalBps > ROYALTY_PROTOCOL_MAX_BPS) {
+      throw new BadRequestException(
+        `Combined royalty (${totalBps} bps) exceeds protocol maximum of ${ROYALTY_PROTOCOL_MAX_BPS} bps.`,
+      );
+    }
+
+    return entries;
+  }
 }

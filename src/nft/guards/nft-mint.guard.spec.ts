@@ -11,7 +11,7 @@ describe('NftMintGuard', () => {
 
   const stellarServiceMock = {
     validateAddress: jest.fn().mockReturnValue({ valid: true }),
-    getAccountBalance: jest.fn().mockResolvedValue(10),
+    getWalletBalance: jest.fn().mockResolvedValue({ balance: 10, warning: false }),
   };
 
   let guard: NftMintGuard;
@@ -28,7 +28,10 @@ describe('NftMintGuard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     stellarServiceMock.validateAddress.mockReturnValue({ valid: true });
-    stellarServiceMock.getAccountBalance.mockResolvedValue(10);
+    stellarServiceMock.getWalletBalance.mockResolvedValue({
+      balance: 10,
+      warning: false,
+    });
     guard = new NftMintGuard(prismaMock as any, stellarServiceMock as any);
   });
 
@@ -139,18 +142,24 @@ describe('NftMintGuard', () => {
   describe('wallet balance pre-check', () => {
     it('allows minting when wallet balance is sufficient', async () => {
       prismaMock.clip.findUnique.mockResolvedValue(mintableClip);
-      stellarServiceMock.getAccountBalance.mockResolvedValue(10);
+      stellarServiceMock.getWalletBalance.mockResolvedValue({
+        balance: 10,
+        warning: false,
+      });
 
       await expect(
         runGuard({ body: { clipId: 1, creatorWallet: 'GABC...XYZ' } }),
       ).resolves.toBe(true);
 
-      expect(stellarServiceMock.getAccountBalance).toHaveBeenCalledWith('GABC...XYZ');
+      expect(stellarServiceMock.getWalletBalance).toHaveBeenCalledWith('GABC...XYZ');
     });
 
     it('rejects minting when wallet balance is below threshold', async () => {
       prismaMock.clip.findUnique.mockResolvedValue(mintableClip);
-      stellarServiceMock.getAccountBalance.mockResolvedValue(0.5);
+      stellarServiceMock.getWalletBalance.mockResolvedValue({
+        balance: 0.5,
+        warning: true,
+      });
 
       await expect(
         runGuard({ body: { clipId: 1, creatorWallet: 'GABC...XYZ' } }),
@@ -159,7 +168,21 @@ describe('NftMintGuard', () => {
 
     it('rejects minting when wallet balance is exactly zero', async () => {
       prismaMock.clip.findUnique.mockResolvedValue(mintableClip);
-      stellarServiceMock.getAccountBalance.mockResolvedValue(0);
+      stellarServiceMock.getWalletBalance.mockResolvedValue({
+        balance: 0,
+        warning: true,
+      });
+
+      await expect(
+        runGuard({ body: { clipId: 1, creatorWallet: 'GABC...XYZ' } }),
+      ).rejects.toThrow('Insufficient wallet balance');
+    });
+
+    it('rejects minting when Stellar account is unfunded on Horizon (404 NotFoundException)', async () => {
+      prismaMock.clip.findUnique.mockResolvedValue(mintableClip);
+      stellarServiceMock.getWalletBalance.mockRejectedValue(
+        new NotFoundException('Stellar account not found'),
+      );
 
       await expect(
         runGuard({ body: { clipId: 1, creatorWallet: 'GABC...XYZ' } }),
@@ -168,7 +191,7 @@ describe('NftMintGuard', () => {
 
     it('allows minting when Horizon is unreachable (best-effort check)', async () => {
       prismaMock.clip.findUnique.mockResolvedValue(mintableClip);
-      stellarServiceMock.getAccountBalance.mockRejectedValue(
+      stellarServiceMock.getWalletBalance.mockRejectedValue(
         new Error('Horizon timeout'),
       );
 
@@ -181,7 +204,7 @@ describe('NftMintGuard', () => {
       prismaMock.clip.findUnique.mockResolvedValue(mintableClip);
 
       await expect(runGuard({ body: { clipId: 1 } })).resolves.toBe(true);
-      expect(stellarServiceMock.getAccountBalance).not.toHaveBeenCalled();
+      expect(stellarServiceMock.getWalletBalance).not.toHaveBeenCalled();
     });
 
     it('skips balance check when wallet address is not a string', async () => {
@@ -190,18 +213,21 @@ describe('NftMintGuard', () => {
       await expect(
         runGuard({ body: { clipId: 1, creatorWallet: 12345 } }),
       ).resolves.toBe(true);
-      expect(stellarServiceMock.getAccountBalance).not.toHaveBeenCalled();
+      expect(stellarServiceMock.getWalletBalance).not.toHaveBeenCalled();
     });
 
     it('uses walletAddress fallback from prepare-mint DTO', async () => {
       prismaMock.clip.findUnique.mockResolvedValue(mintableClip);
-      stellarServiceMock.getAccountBalance.mockResolvedValue(5);
+      stellarServiceMock.getWalletBalance.mockResolvedValue({
+        balance: 5,
+        warning: false,
+      });
 
       await expect(
         runGuard({ body: { clipId: 1, walletAddress: 'GDEF...UVW' } }),
       ).resolves.toBe(true);
 
-      expect(stellarServiceMock.getAccountBalance).toHaveBeenCalledWith('GDEF...UVW');
+      expect(stellarServiceMock.getWalletBalance).toHaveBeenCalledWith('GDEF...UVW');
     });
   });
 });

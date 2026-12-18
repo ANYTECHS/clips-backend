@@ -302,4 +302,76 @@ describe('StellarWebhookService', () => {
       ).rejects.toThrow(BadRequestException);
     });
   });
+
+  describe('startTransactionListener & handleTransaction', () => {
+    it('starts Horizon stream without throwing on synchronous close handle and closes on destroy', async () => {
+      const closeFn = jest.fn();
+      const streamMock = jest.fn().mockReturnValue(closeFn);
+      const cursorMock = jest.fn().mockReturnValue({ stream: streamMock });
+      const forAccountMock = jest.fn().mockReturnValue({ cursor: cursorMock });
+      (service as any).horizon = {
+        transactions: () => ({ forAccount: forAccountMock }),
+      };
+
+      await expect(service.startTransactionListener()).resolves.not.toThrow();
+      expect(forAccountMock).toHaveBeenCalledWith(
+        'GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H',
+      );
+      expect(streamMock).toHaveBeenCalled();
+
+      service.onModuleDestroy();
+      expect(closeFn).toHaveBeenCalled();
+    });
+
+    it('forwards full asset and destination details to StellarPaymentService.processDetectedPayment', async () => {
+      const issuer = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+      await (service as any).handleTransaction({
+        hash: 'tx_usdc_1',
+        paging_token: '12345',
+        successful: true,
+        memo: 'CLIPS-1-usdc',
+        operations: () => ({
+          call: async () => ({
+            records: [
+              {
+                type: 'payment',
+                asset_type: 'credit_alphanum4',
+                asset_code: 'USDC',
+                asset_issuer: issuer,
+                amount: '15.0000000',
+                from: 'GSENDER',
+                to: 'GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H',
+              },
+            ],
+          }),
+        }),
+      });
+
+      expect(
+        mockStellarPaymentService.processDetectedPayment,
+      ).toHaveBeenCalledWith({
+        memo: 'CLIPS-1-usdc',
+        amount: 15,
+        transactionId: 'tx_usdc_1',
+        assetType: 'credit_alphanum4',
+        assetCode: 'USDC',
+        assetIssuer: issuer,
+        destination: 'GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H',
+        senderAddress: 'GSENDER',
+      });
+    });
+
+    it('skips failed Stellar transactions', async () => {
+      await (service as any).handleTransaction({
+        hash: 'tx_failed',
+        successful: false,
+        memo: 'CLIPS-1-fail',
+        operations: jest.fn(),
+      });
+
+      expect(
+        mockStellarPaymentService.processDetectedPayment,
+      ).not.toHaveBeenCalled();
+    });
+  });
 });

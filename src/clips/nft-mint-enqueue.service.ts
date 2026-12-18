@@ -48,6 +48,10 @@ export class NftMintEnqueueService {
     walletAddress: string;
     userId: number;
     collectionId?: string;
+    isSoulbound?: boolean;
+    royaltyBps?: number;
+    platformRoyaltyBps?: number;
+    recipients?: Array<{ wallet: string; bps: number; label: string }>;
   }): Promise<{ jobId: string; delayed: boolean; delayMs: number }> {
     const jobId = NftMintEnqueueService.jobIdForClip(input.clipId);
 
@@ -71,6 +75,10 @@ export class NftMintEnqueueService {
         walletAddress: input.walletAddress,
         userId: input.userId,
         collectionId: input.collectionId,
+        isSoulbound: input.isSoulbound,
+        royaltyBps: input.royaltyBps,
+        platformRoyaltyBps: input.platformRoyaltyBps,
+        recipients: input.recipients,
       },
       baseOptions: {
         ...NFT_MINT_JOB_OPTIONS,

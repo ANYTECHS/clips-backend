@@ -134,7 +134,18 @@ export class NftMintGuard implements CanActivate {
         return;
       }
 
-      const balance = await this.stellarService.getAccountBalance(walletAddress);
+      let balance: number;
+      try {
+        const res = await this.stellarService.getWalletBalance(walletAddress);
+        balance = res.balance;
+      } catch (err) {
+        if (err instanceof NotFoundException) {
+          balance = 0;
+        } else {
+          throw err;
+        }
+      }
+
       if (balance < LOW_BALANCE_THRESHOLD_XLM) {
         throw new BadRequestException(
           `Insufficient wallet balance to cover minting fees. ` +

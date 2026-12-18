@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsInt,
   IsNotEmpty,
@@ -8,8 +10,13 @@ import {
   IsString,
   Max,
   Min,
+  ValidateNested,
 } from 'class-validator';
-import { IsNestedArray } from '../../common/validators/array-validators';
+import {
+  IsNestedArray,
+  NoDuplicates,
+} from '../../common/validators/array-validators';
+import { RoyaltyRecipientDto } from './nft-swagger.dto';
 
 export class BatchMintClipItemDto {
   @ApiProperty({
@@ -65,6 +72,27 @@ export class BatchMintDto {
   @Min(0)
   @Max(10000)
   royaltyBps?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional additional royalty recipients applied to every clip in the batch. ' +
+      'Combined BPS across creator, platform, and additional recipients must not exceed 10000.',
+    type: [RoyaltyRecipientDto],
+    example: [
+      {
+        wallet: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN',
+        bps: 200,
+        label: 'collaborator',
+      },
+    ],
+  })
+  @IsOptional()
+  @IsArray({ message: 'recipients must be an array' })
+  @ArrayMaxSize(10, { message: 'recipients must not contain more than 10 items' })
+  @ValidateNested({ each: true })
+  @Type(() => RoyaltyRecipientDto)
+  @NoDuplicates({ message: 'recipients must not contain duplicate entries' })
+  recipients?: RoyaltyRecipientDto[];
 }
 
 export class BatchMintPartialFailureDto {
@@ -125,4 +153,10 @@ export class BatchMintResponseDto {
     example: 'BatchMint',
   })
   event?: string;
+
+  @ApiPropertyOptional({
+    description: 'Royalty recipient shares applied to the minted batch',
+    type: [RoyaltyRecipientDto],
+  })
+  royalties?: RoyaltyRecipientDto[];
 }
