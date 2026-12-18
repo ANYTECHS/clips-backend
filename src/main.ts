@@ -117,6 +117,8 @@ async function bootstrap() {
     next();
   });
 
+  // Required for correct client IP resolution behind reverse proxies/load balancers.
+  // This makes Nest/Express rate limiting use the forwarded client IP when trusted.
   if (process.env.TRUST_PROXY === 'true') {
     app.set('trust proxy', 1);
   }

@@ -22,6 +22,7 @@ import {
 import { IpfsUploadService } from '../nft/ipfs-upload.service';
 import { StellarService } from '../stellar/stellar.service';
 import { NftConfig } from '../nft/nft.config';
+import { ContractPauseService } from '../blockchain/contract-pause.service';
 import { GasMetricsService } from '../nft/gas-metrics.service';
 import {
   DEFAULT_NFT_COLLECTION_ID,
@@ -63,6 +64,7 @@ export class NftMintService {
     private readonly ipfsUploadService: IpfsUploadService,
     private readonly stellarService: StellarService,
     private readonly nftConfig: NftConfig,
+    @Optional() private readonly contractPauseService?: ContractPauseService,
     @Optional() private readonly gasMetricsService?: GasMetricsService,
   ) {}
 
@@ -179,6 +181,9 @@ export class NftMintService {
     collectionId?: string,
     isSoulbound = false,
   ): Promise<PrepareMintTxResult> {
+    // Emergency pause blocks minting on the prepare/enqueue path too (#1465).
+    await this.contractPauseService?.assertNotPaused();
+
     const addrValidation = this.stellarService.validateAddress(walletAddress);
     if (!addrValidation.valid) {
       throw new BadRequestException(

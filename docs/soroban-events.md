@@ -31,6 +31,8 @@ The API and indexer recognize `Mint`, `Transfer`, `RoyaltyUpdated`, `RoyaltyReci
 
 `GET /soroban/events` returns indexed events with optional `type`, `tokenId`, `page`, and `limit` query parameters. `GET /nfts/:tokenId/events` returns the same response filtered by the required token ID, with optional `type`, `page`, and `limit`. `GET /blockchain/events` remains available as the original equivalent feed and accepts both `type` and `tokenId` filters.
 
+`GET /nfts/:tokenId/transfers` returns a paginated ownership history populated by the same durable Soroban indexer. Each entry contains the transfer's sender, recipient, token ID, transaction hash, and on-chain ledger-close timestamp.
+
 The response is a `BlockchainEventsResponseDto`:
 
 ```json

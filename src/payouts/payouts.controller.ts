@@ -531,7 +531,7 @@ export class PayoutsController {
   })
   @ApiBadRequestResponse({
     description:
-      'Validation failed, payout is not ready, or the platform balance is insufficient',
+      'Validation failed, payout is not ready, minimum payout threshold not met, or the platform balance is insufficient',
     content: {
       'application/json': {
         schema: validationErrorSchema,
@@ -547,6 +547,10 @@ export class PayoutsController {
           invalidDestination: {
             summary: 'Invalid destination address',
             ...payoutError(400, 'Bad Request', 'Invalid destination Stellar address'),
+          },
+          minimumThreshold: {
+            summary: 'Below minimum payout threshold',
+            ...payoutError(400, 'Bad Request', 'Minimum payout amount is 10 USD'),
           },
           platformBalance: {
             summary: 'Platform wallet underfunded',

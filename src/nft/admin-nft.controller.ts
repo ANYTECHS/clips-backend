@@ -22,6 +22,7 @@ import { NftFreezeAdminGuard } from './guards/nft-freeze-admin.guard';
 import { AdminGuard } from '../common/guards/admin.guard';
 import { PrepareNftFreezeDto } from './dto/freeze-nft.dto';
 import { PrepareCollectionBrandingDto } from './dto/prepare-collection-branding.dto';
+import { PrepareContractUpgradeDto } from './dto/prepare-contract-upgrade.dto';
 import { AdminContractService } from './admin-contract.service';
 
 @ApiTags('Admin', 'NFTs')
@@ -160,6 +161,35 @@ export class AdminNftController {
       body.adminAddress,
       'symbol',
       body.value,
+    );
+  }
+
+  @UseGuards(AdminGuard)
+  @Post('contract/upgrade')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Prepare a contract upgrade transaction (admin-only, Issue #1460)',
+    description:
+      'Builds an unsigned owner-only upgrade(new_wasm_hash) transaction. Requires the ' +
+      'x-admin-secret header; the supplied wallet must be the contract owner and must sign ' +
+      'and submit the returned XDR. Follow with migrate() as described in docs/soroban-upgrades.md.',
+  })
+  @ApiHeader({
+    name: 'x-admin-secret',
+    required: true,
+    description: 'Must match ADMIN_SECRET',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Unsigned upgrade transaction XDR returned',
+  })
+  @ApiForbiddenResponse({
+    description: 'Missing or invalid x-admin-secret header',
+  })
+  async prepareContractUpgrade(@Body() body: PrepareContractUpgradeDto) {
+    return this.adminContractService.prepareUpgradeTx(
+      body.adminAddress,
+      body.wasmHash,
     );
   }
 }

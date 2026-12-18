@@ -16,6 +16,9 @@ describe('SorobanIndexerService event indexing', () => {
       return Promise.resolve({});
     }),
   };
+  const nftTransfers = {
+    upsert: jest.fn().mockResolvedValue({}),
+  };
   const indexerState = { upsert: jest.fn() };
   const claimHistory = { recordClaim: jest.fn() };
   const pauseService = {
@@ -40,6 +43,7 @@ describe('SorobanIndexerService event indexing', () => {
     process.env.SOROBAN_NFT_CONTRACT_ID = 'C'.padEnd(56, 'A');
     storedEventData.length = 0;
     storedEvents.create.mockClear();
+    nftTransfers.upsert.mockReset().mockResolvedValue({});
     indexerState.upsert
       .mockReset()
       .mockResolvedValue({ lastLedger: 0, failureCount: 0 });
@@ -65,6 +69,7 @@ describe('SorobanIndexerService event indexing', () => {
     service = new SorobanIndexerService(
       {
         blockchainEvent: storedEvents,
+        nftTransfer: nftTransfers,
         indexerState,
       } as unknown as PrismaService,
       { rpcUrl: 'https://soroban-testnet.stellar.org' } as StellarService,
@@ -171,6 +176,44 @@ describe('SorobanIndexerService event indexing', () => {
     };
     expect(call.tokenId).toBe(42);
     expect(call.amount).toBe('50000');
+  });
+
+  it('stores transfer topics, transaction hash, and on-chain timestamp', async () => {
+    const transferredAt = '2026-12-17T16:30:00.000Z';
+    jest.spyOn(rpcServer, 'getEvents').mockResolvedValue({
+      events: [
+        {
+          txHash: 'transfer-tx-hash',
+          eventIndex: 2,
+          ledger: 10,
+          ledgerClosedAt: transferredAt,
+          topic: ['Transfer', 42, 'GSELLER', 'GBUYER'],
+          value: { sale_price: '5000000' },
+        },
+      ],
+    });
+
+    await service.indexOnce();
+
+    expect(nftTransfers.upsert).toHaveBeenCalledWith({
+      where: {
+        txHash_eventIndex: {
+          txHash: 'transfer-tx-hash',
+          eventIndex: 2,
+        },
+      },
+      create: {
+        tokenId: 42,
+        eventIndex: 2,
+        fromAddress: 'GSELLER',
+        toAddress: 'GBUYER',
+        txHash: 'transfer-tx-hash',
+        transferredAt: new Date(transferredAt),
+        salePrice: 5_000_000n,
+        contractId: 'C'.padEnd(56, 'A'),
+      },
+      update: {},
+    });
   });
 
   it('skips unknown event types without throwing', async () => {

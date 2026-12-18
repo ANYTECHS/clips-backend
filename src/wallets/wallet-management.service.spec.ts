@@ -17,6 +17,7 @@ const mockPrisma = {
   wallet: {
     findUnique: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
     upsert: jest.fn(),
   },
   payout: {
@@ -107,21 +108,27 @@ describe('WalletManagementService.disconnect', () => {
   it('soft-deletes the wallet and returns success message', async () => {
     mockPrisma.wallet.findUnique.mockResolvedValue(baseWallet);
     mockPrisma.clip.findFirst.mockResolvedValue(null);
-    mockPrisma.wallet.update.mockResolvedValue({
-      ...baseWallet,
-      deletedAt: new Date(),
-    });
+    mockPrisma.wallet.updateMany.mockResolvedValue({ count: 1 });
 
     const result = await service.disconnect(1, 42);
 
-    expect(mockPrisma.wallet.update).toHaveBeenCalledWith({
-      where: { id: 1 },
+    expect(mockPrisma.wallet.updateMany).toHaveBeenCalledWith({
+      where: { id: 1, userId: 42, deletedAt: null },
       data: expect.objectContaining({ deletedAt: expect.any(Date) }),
     });
     expect(result).toEqual({
       message: 'Wallet disconnected successfully',
       walletId: 1,
     });
+  });
+
+  it('throws ConflictException when a concurrent request already disconnected the wallet', async () => {
+    mockPrisma.wallet.findUnique.mockResolvedValue(baseWallet);
+    mockPrisma.payout.findFirst.mockResolvedValue(null);
+    mockPrisma.clip.findFirst.mockResolvedValue(null);
+    mockPrisma.wallet.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.disconnect(1, 42)).rejects.toThrow(ConflictException);
   });
 });
 

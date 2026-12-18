@@ -352,10 +352,16 @@ export class PayoutsService {
       limit,
     );
 
-    const items = result.items.map((p) => ({
+    const items = result.items.map((p: any) => ({
       ...p,
-      fee: (p as { feeAmount?: number }).feeAmount,
-      netAmount: (p as { finalAmount?: number }).finalAmount,
+      fee: p.feeAmount,
+      netAmount: p.finalAmount,
+      wallet: p.wallet
+        ? {
+            ...p.wallet,
+            address: this.maskWalletAddress(p.wallet.address),
+          }
+        : p.wallet,
     }));
 
     return new PaginatedResponseDto(items, result.total, result.page, result.limit);
@@ -387,6 +393,13 @@ export class PayoutsService {
         lastAttemptAt: true,
         createdAt: true,
         updatedAt: true,
+        wallet: {
+          select: {
+            address: true,
+            chain: true,
+            type: true,
+          },
+        },
       },
     });
 
@@ -396,9 +409,25 @@ export class PayoutsService {
 
     return {
       ...payout,
-      fee: payout.feeAmount,
-      netAmount: payout.finalAmount,
+      fee: (payout as any).feeAmount,
+      netAmount: (payout as any).finalAmount,
+      wallet: (payout as any).wallet
+        ? {
+            ...(payout as any).wallet,
+            address: this.maskWalletAddress((payout as any).wallet.address),
+          }
+        : null,
     };
+  }
+
+  private maskWalletAddress(address?: string | null): string | null {
+    if (!address) return null;
+    try {
+      return maskAddress(address);
+    } catch {
+      if (address.length <= 8) return address;
+      return `${address.slice(0, 4)}...${address.slice(-4)}`;
+    }
   }
 
   private parseStatusFilter(status?: string): string | undefined {
@@ -531,6 +560,7 @@ export class PayoutsService {
         confirmedAt: verification.confirmedAt,
         destination: verification.destination
           ? (() => { try { return maskAddress(verification.destination); } catch { return verification.destination.length > 10 ? `${verification.destination.slice(0,4)}...${verification.destination.slice(-4)}` : verification.destination; } })()
+          ? this.maskWalletAddress(verification.destination)
           : undefined,
         transferredAmount: verification.transferredAmount,
       },
