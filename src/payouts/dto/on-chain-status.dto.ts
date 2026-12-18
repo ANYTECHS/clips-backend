@@ -17,7 +17,7 @@ export class OnChainDetailsDto {
   confirmedAt?: Date | string | null;
 
   @ApiPropertyOptional({
-    example: 'GABCDEF...',
+    example: 'GABC...CDEF',
     description: 'Payment destination address from the on-chain operation',
   })
   destination?: string;
@@ -59,7 +59,7 @@ export class OnChainStatusResponseDto {
       found: true,
       successful: true,
       confirmedAt: '2026-07-26T12:05:00.000Z',
-      destination: 'GABCDEF...',
+      destination: 'GABC...CDEF',
       transferredAmount: 100.5,
     },
   })

@@ -39,7 +39,7 @@ import {
   WalletConnectionResponseDto,
   WalletDisconnectResponseDto,
 } from './dto/connect-wallet.dto';
-import { SUPPORTED_CHAINS } from './chain.constants';
+import { DEFAULT_CHAIN, SUPPORTED_CHAINS } from './chain.constants';
 import { WalletNftsQueryDto } from './dto/wallet-nfts-query.dto';
 import { WalletOwnershipGuard } from './guards/wallet-ownership.guard';
 import { WalletBalanceResult } from '../stellar/stellar.service';
@@ -62,6 +62,33 @@ export class WalletsController {
     private readonly walletBalanceService: WalletBalanceService,
     private readonly nftOwnershipService: NftOwnershipService,
   ) {}
+
+  @Get('chains/supported')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'List supported wallet chains',
+    description:
+      'Returns the supported blockchain networks for wallet connections. ' +
+      'Use this to drive client chain selection and validation.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Supported chains',
+    schema: {
+      type: 'object',
+      properties: {
+        chains: {
+          type: 'array',
+          items: { type: 'string', enum: [...SUPPORTED_CHAINS] },
+          example: [...SUPPORTED_CHAINS],
+        },
+        defaultChain: { type: 'string', example: DEFAULT_CHAIN },
+      },
+    },
+  })
+  getSupportedChains() {
+    return { chains: [...SUPPORTED_CHAINS], defaultChain: DEFAULT_CHAIN };
+  }
 
   @Get()
   @HttpCode(HttpStatus.OK)

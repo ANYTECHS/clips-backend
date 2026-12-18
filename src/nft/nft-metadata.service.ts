@@ -137,9 +137,12 @@ export class NftMetadataService {
 
     return {
       name: clip.title?.trim() || `Clip #${clip.id}`,
-      description: clip.caption?.trim() || `ClipCash generated clip ${clip.id}`,
+      description:
+        clip.caption?.trim() ||
+        `ClipCash generated clip ${clip.id}. Ownable, shareable, and royalty-enabled clip metadata.`,
       image: clip.thumbnail ?? clip.clipUrl,
       animation_url: clip.clipUrl,
+      external_url: `https://clipcash.app/clips/${clip.id}`,
       attributes,
       ...(clip.collection
         ? {
