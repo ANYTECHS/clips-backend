@@ -31,6 +31,7 @@ import {
 import { ContractPauseService } from '../blockchain/contract-pause.service';
 import { MintTransactionRetryService } from './mint-transaction-retry.service';
 import { NftMintStatusService } from './nft-mint-status.service';
+import { BlacklistService } from '../blacklist.service';
 import {
   checkedBpsAdd,
   checkedRoyaltyAmountBigInt,
@@ -94,6 +95,7 @@ export class NftService {
     @Optional() private readonly mintRetryService?: MintTransactionRetryService,
     @Optional() private readonly mintStatusService?: NftMintStatusService,
     @Optional() private readonly eventEmitter?: EventEmitter2,
+    @Optional() private readonly blacklistService?: BlacklistService,
   ) {}
 
   /**
@@ -217,6 +219,7 @@ export class NftService {
       if (this.mintStatusService && numericClipId !== null) {
         await this.mintStatusService.markSubmitted(numericClipId, txHash);
         await this.mintStatusService.markConfirmed(numericClipId);
+      }
       if (metadataUri) {
         // Persist custom token URI per clip so each NFT can resolve its own metadata.
         this.customTokenUris.set(dto.clipId, metadataUri);
@@ -350,16 +353,24 @@ export class NftService {
       );
     }
 
-    const transactions: MintTransaction[] = mintedTokenIds.map((clipId) => ({
-      clipId,
-      collectionId: 'viral-clips',
-      metadataUri: `https://clips.cash/metadata/${clipId}`,
-      royalties: this.buildRoyalties(
-        dto.creatorWallet,
-        dto.royaltyBps ?? this.config.creatorRoyaltyBps,
-      ),
-      builtAt: new Date().toISOString(),
-    }));
+    const batchRoyalties = this.buildRoyalties(
+      dto.creatorWallet,
+      dto.royaltyBps ?? this.config.creatorRoyaltyBps,
+      dto.recipients,
+    );
+
+    const transactions: MintTransaction[] = dto.clips.map((item) => {
+      const clipId = String(item.clipId);
+      return {
+        clipId,
+        collectionId: 'viral-clips',
+        metadataUri:
+          item.metadataUri ?? `https://clips.cash/metadata/${clipId}`,
+        royalties: batchRoyalties.map((r) => ({ ...r })),
+        isSoulbound: item.isSoulbound ?? false,
+        builtAt: new Date().toISOString(),
+      };
+    });
 
     // One transaction for the entire batch, rather than one call per clip.
     const txHash = await this.submitBatchTransaction(transactions);
@@ -377,21 +388,6 @@ export class NftService {
           await this.clipsService.preventDoubleMint(numericClipId);
           await this.clipsService.markMinted(numericClipId, txHash);
         }
-        await this.mintClip({
-          clipId: item.clipId,
-          creatorWallet: dto.creatorWallet,
-          metadataUri:
-            item.metadataUri ?? `https://clips.cash/metadata/${item.clipId}`,
-          royaltyBps: dto.royaltyBps,
-          isSoulbound: item.isSoulbound,
-        });
-
-        mintedTokenIds.push(item.clipId);
-      } catch (err: any) {
-        partialFailures.push({
-          clipId: item.clipId ?? 'unknown',
-          reason: err.message ?? 'Failed to mint clip',
-        });
       }
     }
 
@@ -413,6 +409,7 @@ export class NftService {
       txHash,
       gasUsed: estimatedGas,
       event: event.type,
+      royalties: batchRoyalties,
     };
   }
 
@@ -441,9 +438,6 @@ export class NftService {
     }
 
     const existingRecipient = this.royaltyRecipients.get(tokenId) ?? null;
-    const existingRecipient =
-      this.royaltyRecipients.get(tokenId) ?? currentRecipient ?? null;
-    const existingRecipient = this.royaltyRecipients.get(tokenId);
     if (
       existingRecipient &&
       currentRecipient &&
@@ -455,17 +449,17 @@ export class NftService {
     }
 
     this.royaltyRecipients.set(tokenId, newRecipient);
-    const event = {
+    const eventPayload = {
+      name: 'RoyaltyRecipientUpdated' as const,
+      data: { tokenId, oldRecipient: existingRecipient, newRecipient },
+    };
+    this.emittedEvents.push({
       type: 'RoyaltyRecipientUpdated',
       token_id: tokenId,
       old_recipient: existingRecipient,
       new_recipient: newRecipient,
-    };
-    this.emittedEvents.push(event);
-      name: 'RoyaltyRecipientUpdated' as const,
-      data: { tokenId, oldRecipient: existingRecipient, newRecipient },
-    };
-    this.eventEmitter?.emit('RoyaltyRecipientUpdated', event.data);
+    });
+    this.eventEmitter?.emit('RoyaltyRecipientUpdated', eventPayload.data);
     this.logger.log(
       `RoyaltyRecipientUpdated token=${tokenId} old=${existingRecipient ?? 'none'} new=${newRecipient}`,
     );
@@ -474,8 +468,7 @@ export class NftService {
       tokenId,
       newRecipient,
       updated: true,
-      event: event.type,
-      event,
+      event: eventPayload,
     };
   }
 
@@ -601,8 +594,26 @@ export class NftService {
         'Royalties must contain at least one recipient.',
       );
     }
+    const seenWallets = new Set<string>();
     let totalBps = 0;
     for (const r of royalties) {
+      if (!r.wallet || typeof r.wallet !== 'string' || !r.wallet.trim()) {
+        throw new BadRequestException(
+          `Invalid wallet address for royalty recipient ${r.label ?? 'unknown'}.`,
+        );
+      }
+      if (!r.label || typeof r.label !== 'string' || !r.label.trim()) {
+        throw new BadRequestException(
+          `Royalty recipient label is required for wallet ${r.wallet}.`,
+        );
+      }
+      const normalizedWallet = r.wallet.trim();
+      if (seenWallets.has(normalizedWallet)) {
+        throw new BadRequestException(
+          `Duplicate royalty recipient wallet: ${normalizedWallet}.`,
+        );
+      }
+      seenWallets.add(normalizedWallet);
       if (!Number.isSafeInteger(r.bps) || r.bps < 0) {
         throw new BadRequestException(
           `Invalid royalty BPS for ${r.label ?? 'recipient'}: ${r.bps}. Must be a non-negative integer.`,
@@ -671,10 +682,6 @@ export class NftService {
       );
     }
 
-    const creatorRoyaltyAmount =
-      (salePriceBigInt * BigInt(creatorBps)) / 10000n;
-    const platformRoyaltyAmount =
-      (salePriceBigInt * BigInt(platformBps)) / 10000n;
     const creatorRoyaltyAmount = checkedRoyaltyAmountBigInt(
       salePriceBigInt,
       creatorBps,
@@ -812,10 +819,9 @@ export class NftService {
     if (platformBps < 0 || this.config.creatorRoyaltyBps < 0) {
       throw new BadRequestException('Royalty bps values must be non-negative.');
     }
-    if (this.config.creatorRoyaltyBps + platformBps > 10000) {
     const totalBps = checkedBpsAdd(
       this.config.creatorRoyaltyBps,
-      this.getPlatformRoyaltyBps(),
+      platformBps,
     );
     if (totalBps > 10_000) {
       throw new BadRequestException(

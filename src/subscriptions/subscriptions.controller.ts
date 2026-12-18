@@ -33,9 +33,8 @@ import {
 } from './dto/create-stellar-subscription.dto';
 import { Auth } from '../auth/decorators/auth.decorator';
 
-@ApiTags('subscriptions', 'payments')
-@ApiExtraModels(StellarPaymentIntentDto)
 @ApiTags('Subscriptions', 'Payments')
+@ApiExtraModels(StellarPaymentIntentDto)
 @ApiBearerAuth('access-token')
 @ApiStandardErrors()
 @ApiUnauthorizedResponse({ description: 'Unauthorized' })

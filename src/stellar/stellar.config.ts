@@ -45,6 +45,7 @@ export class StellarConfig {
       basic: process.env.STELLAR_PLAN_BASIC_AMOUNT ?? '5',
       pro: process.env.STELLAR_PLAN_PRO_AMOUNT ?? '15',
       elite: process.env.STELLAR_PLAN_ELITE_AMOUNT ?? '30',
+      agency: process.env.STELLAR_PLAN_AGENCY_AMOUNT ?? '50',
     };
   }
 }

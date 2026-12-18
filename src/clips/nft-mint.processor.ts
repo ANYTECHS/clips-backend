@@ -14,6 +14,10 @@ export interface NftMintJob {
   walletAddress: string;
   userId: number;
   collectionId?: string;
+  isSoulbound?: boolean;
+  royaltyBps?: number;
+  platformRoyaltyBps?: number;
+  recipients?: Array<{ wallet: string; bps: number; label: string }>;
 }
 
 @Processor(NFT_MINT_QUEUE, {
@@ -41,18 +45,41 @@ export class NftMintProcessor extends WorkerHost implements OnModuleInit {
   }
 
   async process(job: Job<NftMintJob>): Promise<{ xdr: string; clipId: number }> {
-    const { clipId, walletAddress, collectionId } = job.data;
+    const {
+      clipId,
+      walletAddress,
+      collectionId,
+      isSoulbound,
+      royaltyBps,
+      platformRoyaltyBps,
+      recipients,
+    } = job.data;
     this.logger.log(`Processing NFT mint job ${job.id} for clip ${clipId}`);
 
     const jobMetricId = `${NFT_MINT_QUEUE}:${job.id}`;
     this.metricsService.recordJobStart(jobMetricId);
 
     try {
-      const result = await this.nftMintService.prepareMintTx(
-        clipId,
-        walletAddress,
-        ...(collectionId !== undefined ? [collectionId] : []),
-      );
+      const hasOptions =
+        royaltyBps !== undefined ||
+        platformRoyaltyBps !== undefined ||
+        (recipients !== undefined && recipients.length > 0);
+      const result =
+        isSoulbound !== undefined || hasOptions
+          ? await this.nftMintService.prepareMintTx(
+              clipId,
+              walletAddress,
+              collectionId,
+              isSoulbound ?? false,
+              hasOptions
+                ? { royaltyBps, platformRoyaltyBps, recipients }
+                : undefined,
+            )
+          : await this.nftMintService.prepareMintTx(
+              clipId,
+              walletAddress,
+              ...(collectionId !== undefined ? [collectionId] : []),
+            );
       this.metricsService.recordJobCompletion(jobMetricId, NFT_MINT_QUEUE, 'success');
       return { xdr: result.xdr, clipId };
     } catch (error) {

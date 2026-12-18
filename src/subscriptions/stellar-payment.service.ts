@@ -106,11 +106,25 @@ export class StellarPaymentService {
     transactionHash: string,
   ): Promise<boolean> {
     try {
+      const alreadyUsed = await this.prisma.stellarPaymentIntent.findFirst({
+        where: { transactionId: transactionHash, status: 'completed' },
+      });
+      if (alreadyUsed) {
+        return alreadyUsed.id === paymentIntentId;
+      }
+
       const transaction = await this.circuitBreakerService.execute(
         this.horizonCircuitBreakerConfig,
         async () =>
           this.server.transactions().transaction(transactionHash).call(),
       );
+
+      if ((transaction as { successful?: boolean }).successful === false) {
+        this.logger.warn(
+          `Stellar transaction ${transactionHash} failed on-chain`,
+        );
+        return false;
+      }
 
       const paymentIntent = await this.prisma.stellarPaymentIntent.findUnique({
         where: { id: paymentIntentId },
@@ -130,19 +144,30 @@ export class StellarPaymentService {
 
       const operationsPage = await transaction.operations().call();
       const operations = operationsPage.records;
-      const payment = operations.find((op) => op.type === 'payment');
+      const payment = operations.find((op) => op.type === 'payment') as
+        | {
+            type: string;
+            destination?: string;
+            to?: string;
+            amount: string;
+            asset_type: string;
+            asset_code?: string;
+            asset_issuer?: string;
+          }
+        | undefined;
 
       if (!payment) {
         return false;
       }
 
+      const destination = payment.destination ?? payment.to;
       const paidAsset = this.extractPaidAsset(payment);
       const expected = this.parseStoredAsset(paymentIntent.asset);
 
       const isValidPayment =
-        payment.destination === paymentIntent.destination &&
+        destination === paymentIntent.destination &&
         this.assetsMatch(paidAsset, expected) &&
-        parseFloat(payment.amount) === paymentIntent.amount &&
+        this.amountsMatch(parseFloat(payment.amount), paymentIntent.amount) &&
         transaction.memo === paymentIntent.memo;
 
       if (!isValidPayment) {
@@ -152,20 +177,23 @@ export class StellarPaymentService {
         return false;
       }
 
-      await this.prisma.stellarPaymentIntent.update({
-        where: { id: paymentIntentId },
-        data: {
-          status: 'completed',
-          transactionId: transactionHash,
-        },
-      });
+      await this.runInTransaction(async (tx) => {
+        await tx.stellarPaymentIntent.update({
+          where: { id: paymentIntentId },
+          data: {
+            status: 'completed',
+            transactionId: transactionHash,
+          },
+        });
 
-      await this.activateSubscription(
-        paymentIntent.userId,
-        paymentIntent.plan,
-        transactionHash,
-        paymentIntent.memo,
-      );
+        await this.activateSubscription(
+          paymentIntent.userId,
+          paymentIntent.plan,
+          transactionHash,
+          paymentIntent.memo,
+          tx,
+        );
+      });
 
       return true;
     } catch (error) {
@@ -212,19 +240,22 @@ export class StellarPaymentService {
     plan: string,
     stellarTxHash?: string,
     stellarMemo?: string,
+    db: Pick<PrismaService, 'subscription'> = this.prisma,
   ): Promise<void> {
     const planDurations: Record<string, number> = {
+      basic: 30,
       pro: 30,
+      elite: 30,
       agency: 30,
     };
 
-    const duration = planDurations[plan] || 30;
+    const duration = planDurations[plan.toLowerCase()] || 30;
     const startDate = new Date();
     const endDate = new Date(
       startDate.getTime() + duration * 24 * 60 * 60 * 1000,
     );
 
-    await this.prisma.subscription.updateMany({
+    await db.subscription.updateMany({
       where: {
         userId,
         status: 'active',
@@ -235,7 +266,7 @@ export class StellarPaymentService {
       },
     });
 
-    await this.prisma.subscription.create({
+    await db.subscription.create({
       data: {
         userId,
         plan,
@@ -271,6 +302,11 @@ export class StellarPaymentService {
     memo: string;
     amount: number;
     transactionId: string;
+    assetType?: string;
+    assetCode?: string;
+    assetIssuer?: string;
+    destination?: string;
+    senderAddress?: string;
   }): Promise<boolean> {
     const duplicate = await this.prisma.stellarPaymentIntent.findFirst({
       where: {
@@ -302,25 +338,74 @@ export class StellarPaymentService {
       return false;
     }
 
-    if (paymentIntent.amount !== params.amount) {
+    if (
+      params.destination &&
+      paymentIntent.destination &&
+      params.destination !== paymentIntent.destination
+    ) {
+      this.logger.warn(
+        `Destination mismatch for intent ${paymentIntent.id}: expected ${paymentIntent.destination}, got ${params.destination}`,
+      );
       return false;
     }
 
-    await this.prisma.stellarPaymentIntent.update({
-      where: { id: paymentIntent.id },
-      data: {
-        status: 'completed',
-        transactionId: params.transactionId,
-      },
-    });
+    if ((params.assetType || params.assetCode) && paymentIntent.asset) {
+      const paidAsset = this.extractPaidAsset({
+        asset_type:
+          params.assetType ??
+          (params.assetCode?.toUpperCase() === 'XLM'
+            ? 'native'
+            : 'credit_alphanum4'),
+        asset_code: params.assetCode,
+        asset_issuer: params.assetIssuer,
+      });
+      const expected = this.parseStoredAsset(paymentIntent.asset);
+      if (!this.assetsMatch(paidAsset, expected)) {
+        this.logger.warn(
+          `Asset mismatch for intent ${paymentIntent.id}: expected ${paymentIntent.asset}, got ${paidAsset.code}:${paidAsset.issuer ?? ''}`,
+        );
+        return false;
+      }
+    }
 
-    await this.activateSubscription(
-      paymentIntent.userId,
-      paymentIntent.plan,
-      params.transactionId,
-      params.memo,
-    );
+    if (!this.amountsMatch(params.amount, paymentIntent.amount)) {
+      return false;
+    }
+
+    await this.runInTransaction(async (tx) => {
+      await tx.stellarPaymentIntent.update({
+        where: { id: paymentIntent.id },
+        data: {
+          status: 'completed',
+          transactionId: params.transactionId,
+        },
+      });
+
+      await this.activateSubscription(
+        paymentIntent.userId,
+        paymentIntent.plan,
+        params.transactionId,
+        params.memo,
+        tx,
+      );
+    });
     return true;
+  }
+
+  private async runInTransaction<T>(
+    fn: (tx: PrismaService) => Promise<T>,
+  ): Promise<T> {
+    if (typeof (this.prisma as { $transaction?: unknown }).$transaction === 'function') {
+      return this.prisma.$transaction((tx) => fn(tx as unknown as PrismaService));
+    }
+    return fn(this.prisma);
+  }
+
+  private amountsMatch(received: number, expected: number): boolean {
+    if (!Number.isFinite(received) || !Number.isFinite(expected)) {
+      return false;
+    }
+    return Math.round(received * 1e7) === Math.round(expected * 1e7);
   }
 
   /**

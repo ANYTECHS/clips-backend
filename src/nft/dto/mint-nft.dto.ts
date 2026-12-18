@@ -5,19 +5,24 @@ import {
   IsUrl,
   IsBoolean,
   IsInt,
+  IsArray,
+  ArrayMaxSize,
+  ValidateNested,
   Min,
   Max,
   Matches,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { NoDuplicates } from '../../common/validators/decorators';
+import { RoyaltyRecipientDto } from './nft-swagger.dto';
 
 /**
  * DTO for POST /nfts/mint requests.
  *
  * Captures the clip to mint, the creator's wallet address, an optional
- * pre-built metadata URI, and an optional royalty override in basis points.
- * Supports multiple royalty recipients via label/description fields.
+ * pre-built metadata URI, and optional royalty overrides and additional
+ * royalty recipients in basis points.
  */
 export class MintNftDto {
   @ApiPropertyOptional({
@@ -71,12 +76,12 @@ export class MintNftDto {
   /**
    * Creator royalty in basis points (0–1500).
    * Defaults to 1000 (10 %) when not provided.
-   * Combined with platform royalty the total must not exceed 1500 bps.
+   * Combined with platform royalty and additional recipients, total must not exceed 10000 bps.
    */
   @ApiPropertyOptional({
     description:
       'Creator royalty in basis points (0–1500). Defaults to 1000 (10%). ' +
-      'Combined with the platform royalty the total must not exceed 1500 bps.',
+      'Combined with platform and additional recipient royalties, the total must not exceed 10000 bps.',
     example: 1000,
     minimum: 0,
     maximum: 1500,
@@ -87,6 +92,41 @@ export class MintNftDto {
   @Max(1500, { message: 'royaltyBps must not exceed 1500 (15%)' })
   @Type(() => Number)
   royaltyBps?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional platform royalty share in basis points (0–10000). Defaults to platform configured value.',
+    example: 100,
+    minimum: 0,
+    maximum: 10000,
+  })
+  @IsOptional()
+  @IsInt({ message: 'platformRoyaltyBps must be an integer' })
+  @Min(0, { message: 'platformRoyaltyBps must be at least 0' })
+  @Max(10000, { message: 'platformRoyaltyBps must not exceed 10000 (100%)' })
+  @Type(() => Number)
+  platformRoyaltyBps?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional additional royalty recipients (e.g. collaborators, co-creators, charity). ' +
+      'Combined BPS across creator, platform, and all additional recipients must not exceed 10000 (100%).',
+    type: [RoyaltyRecipientDto],
+    example: [
+      {
+        wallet: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN',
+        bps: 200,
+        label: 'collaborator',
+      },
+    ],
+  })
+  @IsOptional()
+  @IsArray({ message: 'recipients must be an array' })
+  @ArrayMaxSize(10, { message: 'recipients must not contain more than 10 items' })
+  @ValidateNested({ each: true })
+  @Type(() => RoyaltyRecipientDto)
+  @NoDuplicates({ message: 'recipients must not contain duplicate entries' })
+  recipients?: RoyaltyRecipientDto[];
 
   /**
    * Human-readable label for the creator royalty recipient.

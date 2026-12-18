@@ -9,26 +9,36 @@ import {
 } from '@nestjs/common';
 import {
   ApiOperation,
-  ApiResponse,
   ApiTags,
   ApiHeader,
   ApiBody,
+  ApiOkResponse,
+  ApiExtraModels,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import { StellarWebhookService } from './stellar-webhook.service';
-import { StellarWebhookPayloadDto } from './dto/stellar-webhook-payload.dto';
+import {
+  StellarWebhookPayloadDto,
+  StellarWebhookResponseDto,
+} from './dto/stellar-webhook-payload.dto';
 import { RawBody } from './decorators/raw-body.decorator';
+import { Public } from '../auth/decorators/public.decorator';
+import { ApiStandardErrors } from '../common/decorators/api-standard-errors.decorator';
 
 @ApiTags('Webhooks')
+@ApiExtraModels(StellarWebhookResponseDto)
 @Controller('webhooks/stellar')
 export class StellarWebhookController {
   constructor(private readonly stellarWebhookService: StellarWebhookService) {}
 
+  @Public()
   @Post()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Receive Stellar payment webhook',
     description:
-      'Endpoint for receiving Stellar payment webhooks with HMAC-SHA256 signature verification. ' +
+      'Public callback endpoint for receiving Stellar payment webhooks with HMAC-SHA256 signature verification. ' +
+      'Verifies the transaction and paid asset on Horizon before activating the matching subscription. ' +
       'Duplicate webhooks (same transaction hash) are accepted idempotently and return 200.',
   })
   @ApiBody({
@@ -41,29 +51,36 @@ export class StellarWebhookController {
     description: 'HMAC-SHA256 signature of the raw body (hex encoded)',
     required: true,
   })
-  @ApiResponse({
-    status: 200,
+  @ApiOkResponse({
     description: 'Webhook processed successfully or duplicate detected',
-    schema: {
-      type: 'object',
-      properties: {
-        success: { type: 'boolean' },
-        message: { type: 'string' },
+    type: StellarWebhookResponseDto,
+    content: {
+      'application/json': {
+        schema: { $ref: getSchemaPath(StellarWebhookResponseDto) },
+        examples: {
+          processed: {
+            summary: 'Payment verified and subscription activated',
+            value: {
+              success: true,
+              message: 'Webhook processed successfully',
+            },
+          },
+          duplicate: {
+            summary: 'Duplicate webhook acknowledged idempotently',
+            value: {
+              success: true,
+              message: 'Duplicate webhook - already processed',
+            },
+          },
+        },
       },
     },
   })
-  @ApiResponse({
-    status: 401,
-    description: 'Invalid or missing webhook signature',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid webhook payload or processing error',
-  })
+  @ApiStandardErrors(400, 401, 429, 500)
   async receiveWebhook(
     @RawBody() rawBody: Buffer,
     @Headers('x-webhook-signature') signature: string,
-  ): Promise<{ success: boolean; message: string }> {
+  ): Promise<StellarWebhookResponseDto> {
     // Validate signature header presence
     if (!signature) {
       throw new UnauthorizedException('Missing X-Webhook-Signature header');

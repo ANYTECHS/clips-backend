@@ -1,4 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { StellarService } from '../stellar/stellar.service';
 import { NftOwnershipService } from './nft-ownership.service';
 
@@ -32,40 +39,34 @@ export class NftOwnershipVerificationService {
     walletAddress: string,
   ): Promise<NftOwnershipCheckResult> {
     // --- 1. Validate mintAddress -----------------------------------------------
-    const tokenIdNum = Number(mintAddress?.trim());
+    const trimmedMint = mintAddress?.trim();
+    const tokenIdNum = Number(trimmedMint);
     if (
-      !mintAddress?.trim() ||
+      !trimmedMint ||
+      !/^[1-9]\d*$/.test(trimmedMint) ||
       !Number.isInteger(tokenIdNum) ||
       tokenIdNum <= 0
     ) {
-      const errorMsg = `Invalid NFT identifier "${mintAddress}": must be a positive integer`;
-      return {
-        owner: false,
-        message: errorMsg,
-        valid: false,
-        error: errorMsg,
-      };
+      throw new BadRequestException(
+        `Invalid NFT identifier "${mintAddress}": must be a positive integer`,
+      );
     }
 
     // --- 2. Validate walletAddress ---------------------------------------------
     const addressCheck = this.stellarService.validateAddress(walletAddress);
     if (!addressCheck.valid) {
-      const errorMsg = addressCheck.message ?? 'Invalid wallet address';
-      return {
-        owner: false,
-        message: errorMsg,
-        valid: false,
-        error: errorMsg,
-      };
+      throw new BadRequestException(
+        addressCheck.message ?? 'Invalid wallet address',
+      );
     }
 
     // --- 3. Query on-chain via existing service (circuit-breaker included) -----
     this.logger.log(
-      `Verifying NFT ownership on-chain: mintAddress=${mintAddress}, wallet=${walletAddress}`,
+      `Verifying NFT ownership on-chain: mintAddress=${trimmedMint}, wallet=${walletAddress}`,
     );
 
     const result = await this.nftOwnershipService.verifyNFTOwnership(
-      mintAddress,
+      trimmedMint,
       walletAddress,
     );
 
@@ -88,14 +89,16 @@ export class NftOwnershipVerificationService {
       };
     }
 
-    // Technical failure: missing token, simulation error, RPC/network issue.
     const errorMsg = result.error ?? 'Ownership verification failed';
-    return {
-      owner: false,
-      message: errorMsg,
-      valid: false,
-      error: errorMsg,
-    };
+
+    if (/not found/i.test(errorMsg)) {
+      throw new NotFoundException(errorMsg);
+    }
+    if (/temporarily unavailable/i.test(errorMsg)) {
+      throw new ServiceUnavailableException(errorMsg);
+    }
+
+    throw new InternalServerErrorException(errorMsg);
   }
 
   /**

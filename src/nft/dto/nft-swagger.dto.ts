@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsInt, IsNotEmpty, IsString, Matches, Max, Min } from 'class-validator';
+import { IsStellarAddress } from '../../common/validators/decorators';
 
 export class VerifyNftOwnershipDto {
   @ApiProperty({
@@ -8,6 +10,9 @@ export class VerifyNftOwnershipDto {
   })
   @IsString()
   @IsNotEmpty()
+  @Matches(/^[1-9]\d*$/, {
+    message: 'mintAddress must be a positive integer token ID',
+  })
   mintAddress: string;
 
   @ApiProperty({
@@ -16,6 +21,7 @@ export class VerifyNftOwnershipDto {
   })
   @IsString()
   @IsNotEmpty()
+  @IsStellarAddress()
   walletAddress: string;
 }
 
@@ -127,22 +133,31 @@ export class RoyaltyRecipientDto {
     description: 'Stellar wallet address of the royalty recipient',
     example: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
   })
+  @IsString({ message: 'wallet must be a string' })
+  @IsNotEmpty({ message: 'wallet is required' })
+  @IsStellarAddress()
   wallet: string;
 
   @ApiProperty({
     description:
-      'Royalty share in basis points (100 = 1%). Valid range: 0–1500.',
-    example: 1000,
+      'Royalty share in basis points (100 = 1%). Valid range: 0–10000.',
+    example: 250,
     minimum: 0,
-    maximum: 1500,
+    maximum: 10000,
   })
+  @Type(() => Number)
+  @IsInt({ message: 'bps must be an integer' })
+  @Min(0, { message: 'bps must be at least 0' })
+  @Max(10000, { message: 'bps must not exceed 10000 (100%)' })
   bps: number;
 
   @ApiProperty({
-    description: 'Human-readable label identifying this recipient',
-    example: 'creator',
-    enum: ['creator', 'platform'],
+    description:
+      'Human-readable label identifying this recipient (e.g. "creator", "platform", "collaborator", "charity")',
+    example: 'collaborator',
   })
+  @IsString({ message: 'label must be a string' })
+  @IsNotEmpty({ message: 'label is required' })
   label: string;
 }
 
@@ -177,11 +192,24 @@ export class NftMintResponseDto {
   @ApiProperty({
     description:
       'Array of royalty recipients with wallet, bps, and label. ' +
-      'The combined total of all recipient bps must not exceed 1500.',
+      'The combined total of all recipient bps must not exceed 10000 (100%).',
     type: [RoyaltyRecipientDto],
     example: [
-      { wallet: 'GCREATOR...', bps: 1000, label: 'creator' },
-      { wallet: 'GPLATFORM...', bps: 100, label: 'platform' },
+      {
+        wallet: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
+        bps: 800,
+        label: 'creator',
+      },
+      {
+        wallet: 'GC7OHFPWPSWXL4HMN6TXAG54MTZSMJIASWHO6KVRQNHNCXEAHWDSGGC3',
+        bps: 100,
+        label: 'platform',
+      },
+      {
+        wallet: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN',
+        bps: 200,
+        label: 'collaborator',
+      },
     ],
   })
   royalties: RoyaltyRecipientDto[];
@@ -240,6 +268,30 @@ export class NftPrepareMintResponseDto {
     maximum: 1500,
   })
   royaltyBps: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Royalty recipients encoded into the Soroban mint transaction (creator, platform, and any additional recipients)',
+    type: [RoyaltyRecipientDto],
+    example: [
+      {
+        wallet: 'GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3',
+        bps: 800,
+        label: 'creator',
+      },
+      {
+        wallet: 'GC7OHFPWPSWXL4HMN6TXAG54MTZSMJIASWHO6KVRQNHNCXEAHWDSGGC3',
+        bps: 100,
+        label: 'platform',
+      },
+      {
+        wallet: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN',
+        bps: 200,
+        label: 'collaborator',
+      },
+    ],
+  })
+  royalties?: RoyaltyRecipientDto[];
 
   @ApiProperty({
     description: 'Stellar wallet that will receive the NFT',

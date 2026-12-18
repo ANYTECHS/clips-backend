@@ -155,5 +155,91 @@ describe('StellarPaymentService', () => {
         },
       });
     });
+
+    it('rejects payment when paid asset does not match intent asset', async () => {
+      mockPrismaService.stellarPaymentIntent.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'intent-usdc',
+          userId: 1,
+          amount: 15,
+          asset: 'USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+          destination: 'GDEST',
+          plan: 'pro',
+          status: 'pending',
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        });
+
+      const ok = await service.processDetectedPayment({
+        memo: 'CLIPS-1-abc',
+        amount: 15,
+        transactionId: 'tx-wrong-asset',
+        assetType: 'native',
+        assetCode: 'XLM',
+        destination: 'GDEST',
+      });
+
+      expect(ok).toBe(false);
+      expect(mockPrismaService.subscription.create).not.toHaveBeenCalled();
+    });
+
+    it('accepts USDC payment when asset code and issuer match intent asset', async () => {
+      const issuer = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+      mockPrismaService.stellarPaymentIntent.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'intent-usdc',
+          userId: 1,
+          amount: 15,
+          asset: `USDC:${issuer}`,
+          destination: 'GDEST',
+          plan: 'pro',
+          status: 'pending',
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        });
+      mockPrismaService.stellarPaymentIntent.update.mockResolvedValue({});
+      mockPrismaService.subscription.updateMany.mockResolvedValue({ count: 0 });
+      mockPrismaService.subscription.create.mockResolvedValue({});
+
+      const ok = await service.processDetectedPayment({
+        memo: 'CLIPS-1-usdc',
+        amount: 15,
+        transactionId: 'tx-usdc-ok',
+        assetType: 'credit_alphanum4',
+        assetCode: 'USDC',
+        assetIssuer: issuer,
+        destination: 'GDEST',
+      });
+
+      expect(ok).toBe(true);
+      expect(mockPrismaService.subscription.create).toHaveBeenCalled();
+    });
+
+    it('rejects payment when destination address does not match intent destination', async () => {
+      mockPrismaService.stellarPaymentIntent.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'intent-dest',
+          userId: 1,
+          amount: 10,
+          asset: 'XLM',
+          destination: 'GDEST_EXPECTED',
+          plan: 'pro',
+          status: 'pending',
+          expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        });
+
+      const ok = await service.processDetectedPayment({
+        memo: 'CLIPS-1-dest',
+        amount: 10,
+        transactionId: 'tx-wrong-dest',
+        assetType: 'native',
+        assetCode: 'XLM',
+        destination: 'GDEST_OTHER',
+      });
+
+      expect(ok).toBe(false);
+      expect(mockPrismaService.subscription.create).not.toHaveBeenCalled();
+    });
   });
 });

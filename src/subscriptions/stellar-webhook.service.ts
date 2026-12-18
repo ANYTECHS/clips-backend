@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  OnModuleDestroy,
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
@@ -12,9 +13,12 @@ import { StellarPaymentService } from './stellar-payment.service';
 import { StellarService } from '../stellar/stellar.service';
 
 @Injectable()
-export class StellarWebhookService {
+export class StellarWebhookService implements OnModuleDestroy {
   private readonly logger = new Logger(StellarWebhookService.name);
   private horizon: Horizon.Server;
+  private streamClose?: () => void;
+  private pollTimer?: ReturnType<typeof setInterval>;
+  private cursor = 'now';
 
   constructor(
     private readonly prisma: PrismaService,
@@ -23,6 +27,19 @@ export class StellarWebhookService {
     private readonly stellarService: StellarService,
   ) {
     this.horizon = new Horizon.Server(this.stellarService.horizonUrl);
+  }
+
+  onModuleDestroy(): void {
+    this.stopTransactionListener();
+  }
+
+  stopTransactionListener(): void {
+    this.streamClose?.();
+    this.streamClose = undefined;
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
   }
 
   /**
@@ -42,24 +59,62 @@ export class StellarWebhookService {
 
       this.logger.log('Starting Stellar transaction listener...');
 
-      // Listen for account transactions (for payment monitoring)
-      this.horizon
+      // Close any existing stream before opening a new one
+      this.streamClose?.();
+
+      // Horizon .stream() returns a synchronous close function () => void
+      this.streamClose = this.horizon
         .transactions()
         .forAccount(stellarWalletAddress)
-        .cursor('now')
+        .cursor(this.cursor)
         .stream({
           onmessage: (transaction) => {
-            this.handleTransaction(transaction);
+            void this.handleTransaction(transaction);
           },
           onerror: (error) => {
-            this.logger.error('Stream error:', error);
+            this.logger.error('Stream error — falling back to polling:', error);
+            this.streamClose?.();
+            this.streamClose = undefined;
+            this.startPollingFallback(stellarWalletAddress);
           },
-        })
-        .catch((error: any) => {
-          this.logger.error('Failed to start transaction stream:', error);
         });
     } catch (error) {
-      this.logger.error('Error setting up Stellar webhook:', error);
+      this.logger.error('Error setting up Stellar webhook listener:', error);
+    }
+  }
+
+  private startPollingFallback(stellarWalletAddress: string): void {
+    if (this.pollTimer) {
+      return;
+    }
+    const pollIntervalMs = Number(
+      this.configService.get<string>('STELLAR_POLL_INTERVAL_MS') ?? '10000',
+    );
+    const interval = Number.isFinite(pollIntervalMs) && pollIntervalMs > 0
+      ? pollIntervalMs
+      : 10000;
+
+    this.logger.log(`Starting Stellar transaction polling fallback (${interval}ms)`);
+    this.pollTimer = setInterval(() => {
+      void this.pollTransactions(stellarWalletAddress);
+    }, interval);
+  }
+
+  private async pollTransactions(stellarWalletAddress: string): Promise<void> {
+    try {
+      const page = await this.horizon
+        .transactions()
+        .forAccount(stellarWalletAddress)
+        .cursor(this.cursor)
+        .order('asc')
+        .limit(50)
+        .call();
+
+      for (const tx of page.records) {
+        await this.handleTransaction(tx);
+      }
+    } catch (error) {
+      this.logger.error('Error polling Stellar transactions:', error);
     }
   }
 
@@ -68,21 +123,34 @@ export class StellarWebhookService {
    */
   private async handleTransaction(transaction: any): Promise<void> {
     try {
+      if (transaction?.paging_token) {
+        this.cursor = transaction.paging_token;
+      }
+
+      if (transaction?.successful === false) {
+        this.logger.warn(
+          `Skipping unsuccessful Stellar transaction: ${transaction?.hash ?? 'unknown'}`,
+        );
+        return;
+      }
+
+      const memo =
+        typeof transaction?.memo === 'string' ? transaction.memo.trim() : '';
+      if (!memo) {
+        return;
+      }
+
       // Fetch operations for the transaction
       const operationsPage = await transaction.operations().call();
       const operations = operationsPage.records;
 
-      // Look for payment operations with our memo format
+      // Look for payment operations
       const paymentOperations = operations.filter(
         (op: any) => op.type === 'payment',
       );
 
       for (const payment of paymentOperations) {
-        // The memo is on the transaction, not the operation
-        const memo = transaction.memo;
-        if (memo && memo.startsWith('CLIPS-')) {
-          await this.processPayment(payment, transaction, memo);
-        }
+        await this.processPayment(payment, transaction, memo);
       }
     } catch (error) {
       this.logger.error('Error handling transaction:', error);
@@ -98,22 +166,26 @@ export class StellarWebhookService {
     memo: string,
   ): Promise<void> {
     try {
-      // Get asset code
       const assetCode =
         payment.asset_type === 'native' ? 'XLM' : payment.asset_code;
 
-      // Use the StellarPaymentService to process detected payment
+      // Use the StellarPaymentService to process detected payment with full asset & destination verification
       const processed = await this.stellarPaymentService.processDetectedPayment(
         {
           memo,
           amount: parseFloat(payment.amount),
           transactionId: transaction.hash,
+          assetType: payment.asset_type,
+          assetCode,
+          assetIssuer: payment.asset_issuer,
+          destination: payment.to ?? payment.destination,
+          senderAddress: payment.from,
         },
       );
 
       if (processed) {
         this.logger.log(
-          `Payment processed and subscription activated for memo: ${memo}`,
+          `Payment processed and subscription activated for memo: ${memo} (${assetCode})`,
         );
       }
     } catch (error) {
@@ -250,22 +322,30 @@ export class StellarWebhookService {
       };
     }
 
-    // Log webhook for idempotency
-    await this.logWebhookDelivery(transactionId, webhookData);
-
-    // Process the webhook
+    // Process the webhook by verifying the full transaction on Horizon first
+    // so transient Horizon errors remain retryable.
     try {
-      // For webhook, we'll need to fetch the full transaction from Horizon
       const transaction = await this.horizon
         .transactions()
         .transaction(transactionId)
         .call();
+
+      if ((transaction as { successful?: boolean }).successful === false) {
+        throw new BadRequestException(
+          `Transaction ${transactionId} failed on-chain`,
+        );
+      }
+
       await this.handleTransaction(transaction);
+      await this.logWebhookDelivery(transactionId, webhookData);
       this.logger.log(
         `Webhook processed successfully for transaction: ${transactionId}`,
       );
       return { success: true, message: 'Webhook processed successfully' };
     } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
       this.logger.error(`Error processing webhook: ${error.message}`);
       throw new BadRequestException(
         `Webhook processing failed: ${error.message}`,

@@ -108,10 +108,10 @@ describe('SubscriptionsController', () => {
 
       mockStellarPaymentService.verifyPayment.mockResolvedValue(true);
 
-      const result = await controller.verifyStellarPayment(
+      const result = await controller.verifyStellarPayment({
         paymentIntentId,
         transactionHash,
-      );
+      });
 
       expect(result).toEqual({ verified: true });
       expect(mockStellarPaymentService.verifyPayment).toHaveBeenCalledWith(
