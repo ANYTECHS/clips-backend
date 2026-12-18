@@ -65,7 +65,15 @@ export class TransactionConfirmationService {
     });
 
     // Immediate poll so the caller may get a non-pending status right away.
-    return this.refreshOne(row.hash);
+    try {
+      return await this.refreshOne(row.hash);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(
+        `Initial status refresh failed for ${row.hash}; returning pending: ${msg}`,
+      );
+      return this.toDto(row);
+    }
   }
 
   /**
@@ -105,7 +113,15 @@ export class TransactionConfirmationService {
     }
 
     if (row.status === TransactionStatus.PENDING) {
-      return this.refreshOne(row.hash);
+      try {
+        return await this.refreshOne(row.hash);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(
+          `Status refresh failed for ${row.hash}; returning stored pending status: ${msg}`,
+        );
+        return this.toDto(row);
+      }
     }
 
     return this.toDto(row);

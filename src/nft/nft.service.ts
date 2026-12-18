@@ -350,7 +350,7 @@ export class NftService {
   }
 
   /**
-   * One-time metadata update after minting (Issue #683).
+   * One-time metadata update after minting (Issue #683 / #1481).
    * Restricts update to one time only per NFT token ID.
    */
   async updateMetadata(
@@ -375,8 +375,17 @@ export class NftService {
     this.updatedMetadata.add(tokenId);
     this.customTokenUris.set(tokenId, dto.contentUri);
 
+    this.eventEmitter?.emit('MetadataUpdated', {
+      name: 'MetadataUpdated',
+      data: {
+        tokenId,
+        contentUri: dto.contentUri,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
     this.logger.log(
-      `Updated metadata for token ${tokenId} to ${dto.contentUri} (Emitted MetadataUpdated)`,
+      `Updated metadata for token ${tokenId} to ${dto.contentUri} (MetadataUpdated event emitted)`,
     );
 
     return {
@@ -384,6 +393,16 @@ export class NftService {
       contentUri: dto.contentUri,
       updated: true,
     };
+  }
+
+  /**
+   * Contract-style alias for one-time metadata update (Issue #1481).
+   */
+  async update_metadata(
+    tokenId: string,
+    dto: UpdateMetadataDto,
+  ): Promise<UpdateMetadataResponseDto> {
+    return this.updateMetadata(tokenId, dto);
   }
 
   /**
