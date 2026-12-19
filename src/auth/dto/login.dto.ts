@@ -1,11 +1,14 @@
 import {
   IsOptional,
   IsString,
-  MinLength,
   Length,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsUserEmail } from '../../common/validators/decorators';
+import {
+  IsLoginPassword,
+  PASSWORD_MAX_LENGTH,
+} from '../validators/password-policy';
 
 export class LoginDto {
   @ApiProperty({
@@ -18,13 +21,12 @@ export class LoginDto {
   email: string;
 
   @ApiProperty({
-    description: 'User account password (minimum 8 characters)',
+    description: 'User account password',
     example: 'SecurePass123!',
-    minLength: 8,
+    maxLength: PASSWORD_MAX_LENGTH,
     required: true,
   })
-  @IsString({ message: 'Password must be a string' })
-  @MinLength(8, { message: 'Password must be at least 8 characters long' })
+  @IsLoginPassword()
   password: string;
 
   @ApiPropertyOptional({
