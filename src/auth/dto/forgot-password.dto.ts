@@ -1,14 +1,14 @@
-import { IsEmail, IsNotEmpty } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty } from 'class-validator';
+import { PickType } from '@nestjs/swagger';
+import { EmailFieldDto } from '../../common/dtos/field.dto';
 
-export class ForgotPasswordDto {
-  @ApiProperty({
-    description: 'Registered user email address for password reset',
-    example: 'user@example.com',
-    format: 'email',
-    required: true,
-  })
-  @IsEmail({}, { message: 'Please provide a valid email address' })
+/**
+ * Password-recovery request: reuses the shared email field via PickType so
+ * validation rules stay in one place.
+ */
+export class ForgotPasswordDto extends PickType(EmailFieldDto, [
+  'email',
+] as const) {
   @IsNotEmpty({ message: 'Email is required' })
   email: string;
 }

@@ -1,9 +1,6 @@
-import {
-  BadRequestException,
-  ValidationError,
-  ValidationPipe,
-} from '@nestjs/common';
+import { ValidationError, ValidationPipe } from '@nestjs/common';
 import { ValidationFieldError } from '../dtos/validation-error-response.dto';
+import { validationExceptionFactory } from '../exceptions/validation-error.factory';
 
 /**
  * Flattens class-validator errors (including nested DTOs and arrays) into
@@ -34,11 +31,6 @@ export function createGlobalValidationPipe(): ValidationPipe {
     forbidNonWhitelisted: true,
     transform: true,
     exceptionFactory: (errors) =>
-      new BadRequestException({
-        statusCode: 400,
-        message: 'Validation failed',
-        error: 'Bad Request',
-        details: flattenValidationErrors(errors),
-      }),
+      validationExceptionFactory(flattenValidationErrors(errors)),
   });
 }
