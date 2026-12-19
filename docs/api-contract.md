@@ -1,8 +1,8 @@
 # ClipCash — API Contract Reference
 
-This document is the authoritative reference for the ClipCash REST API. It covers authentication, major endpoints, request/response shapes, error codes, and worked examples for common workflows (clip curation and NFT minting).
+This document is a human-readable guide to the ClipCash REST API. Swagger/OpenAPI is the source of truth for the complete, current operation schemas and response codes; examples here illustrate the frontend workflows and are kept aligned with those schemas.
 
-> **Live interactive docs:** When running in development mode, Swagger UI is available at [`http://localhost:3000/api/docs`](http://localhost:3000/api/docs). In production see [docs/deployment.md](./deployment.md#swagger--api-documentation-in-production) for enabling Swagger.
+> **Swagger / OpenAPI:** [Interactive documentation](http://localhost:3000/api/docs) is available in development (or in production when `ENABLE_SWAGGER_UI=true`). The JSON document is served at [`/api/docs-json`](http://localhost:3000/api/docs-json); the application also writes `openapi.json` at startup. See the [Swagger guide](./swagger.md) and [production deployment notes](./deployment.md#swagger--api-documentation-in-production).
 
 ---
 
@@ -39,7 +39,7 @@ This document is the authoritative reference for the ClipCash REST API. It cover
 | Local development | `http://localhost:3000` |
 | Production | `https://api.clipcash.app` (example) |
 
-The API does **not** currently use URL versioning (e.g. `/v1/`). All endpoints are served from the root path.
+The API does **not** currently use URL versioning (e.g. `/v1/`). All endpoints are served from the root path. The OpenAPI document reports API version `1.0`; this is the Swagger specification version and not a `/v1` URL prefix or the npm package version.
 
 ## Contract testing
 
@@ -80,6 +80,12 @@ Most endpoints require a JWT Bearer token. Obtain one via `POST /auth/login` or 
 Authorization: Bearer <access_token>
 ```
 
+The login and signup endpoints also support `?use_cookies=true`. In that mode,
+the access and refresh tokens are set as `HttpOnly` cookies instead of being
+returned in JSON. For cookie-authenticated state-changing requests, send
+`X-CSRF-Token` with the value issued by the server; bearer-token requests do not
+need this CSRF header.
+
 ### Token Lifecycle
 
 | Property | Value |
@@ -102,7 +108,8 @@ Use `POST /auth/refresh` with the refresh token to obtain a new access token wit
 | Header | Required | Description |
 |---|---|---|
 | `Authorization` | Yes (protected routes) | `Bearer <jwt_access_token>` |
-| `Content-Type` | Yes (POST/PATCH) | `application/json` |
+| `Content-Type` | For JSON request bodies | `application/json`; video upload uses `multipart/form-data` |
+| `X-CSRF-Token` | Cookie-authenticated mutations | Must match the CSRF cookie issued by the server |
 | `x-metrics-token` | Yes (`GET /metrics`) | Prometheus metrics token |
 
 ---
@@ -111,44 +118,42 @@ Use `POST /auth/refresh` with the refresh token to obtain a new access token wit
 
 ### Request bodies
 
-- `POST`/`PATCH` endpoints accept JSON bodies (`Content-Type: application/json`).
+- Most `POST`/`PATCH` endpoints accept JSON bodies
+  (`Content-Type: application/json`); `POST /videos/upload` uses
+  `multipart/form-data`.
 - Request field names and types are documented per-endpoint below.
-- Validation is enforced server-side; invalid fields return a `400`/`422` error response.
+- Validation is enforced server-side; invalid fields typically return `400`.
 
 ### Standard success response
 
-Endpoints return a JSON payload representing the requested resource or action result.
-Common shapes used by the API:
+Successful responses use the shape documented by each Swagger operation. Most
+endpoints return the resource/action object directly; the API does not apply one
+universal response envelope. Some list endpoints (including `GET /clips`) return
+pagination metadata.
 
-- **Resource/object response**: a JSON object (e.g. a clip, wallet, or auth payload).
-- **List response**: a paginated envelope with `data` and `meta`.
-- **Action response**: a small JSON object confirming the action (e.g. `{ "message": "..." }`).
-
-```json
-{
-  "data": [ /* items */ ],
-  "meta": {
-    "total": 47,
-    "page": 1,
-    "limit": 20,
-    "totalPages": 3
-  }
-}
-```
+For a paginated response, use the exact endpoint schema. `GET /clips` currently
+returns `data` and `meta` and also includes top-level pagination aliases for
+backward compatibility.
 
 ### Standard error response
 
-All error responses follow this schema:
+Error bodies vary by exception and endpoint; consult the operation's Swagger
+responses. A common NestJS error shape is:
 
 ```json
 {
   "statusCode": 400,
-  "message": "Validation error description",
-  "error": "Bad Request"
+  "message": "Validation failed",
+  "error": "Bad Request",
+  "requestId": "550e8400-e29b-41d4-a716-446655440000"
 }
 ```
 
-Validation errors may also include field-level details:
+Validation errors may return an array in `message` or field-level `details`.
+Authentication failures can additionally include `errorCode` and `reason`.
+`requestId` is included when available.
+
+Example validation response:
 
 ```json
 {
@@ -167,8 +172,9 @@ Validation errors may also include field-level details:
 | `403 Forbidden` | Authenticated but insufficient role/permission |
 | `404 Not Found` | Resource does not exist |
 | `409 Conflict` | Duplicate resource or conflicting state |
-| `422 Unprocessable Entity` | Validation failed on specific fields |
+| `413 Payload Too Large` | Uploaded file exceeds the configured limit |
 | `429 Too Many Requests` | Rate limit exceeded |
+| `503 Service Unavailable` | A dependent service (for example Soroban RPC) is unavailable |
 | `500 Internal Server Error` | Unexpected server error |
 
 ---
@@ -182,6 +188,8 @@ All auth endpoints are **public** (no JWT required) unless noted.
 #### `POST /auth/signup`
 
 Register a new user with email and password.
+`name`, `email`, and `password` are required; passwords must meet the server's
+strength policy (minimum 10 characters and strength score 3).
 
 **Request body:**
 
@@ -197,15 +205,20 @@ Register a new user with email and password.
 
 ```json
 {
-  "accessToken": "eyJhbGci...",
-  "refreshToken": "eyJhbGci...",
   "user": {
     "id": 1,
-    "email": "user@example.com",
-    "name": "Jane Doe"
+    "name": "Jane Doe",
+    "email": "user@example.com"
+  },
+  "tokens": {
+    "accessToken": "eyJhbGci...",
+    "refreshToken": "eyJhbGci..."
   }
 }
 ```
+
+With `?use_cookies=true`, the tokens are set as `HttpOnly` cookies and the
+response body contains `{ "user": ... }`.
 
 ---
 
@@ -240,11 +253,15 @@ Register a new user with email and password.
 }
 ```
 
+With `?use_cookies=true`, the tokens are set as `HttpOnly` cookies. The JSON
+response contains the user and `csrfToken`, but omits the token object.
+
 ---
 
 #### `POST /auth/refresh`
 
-Exchange a refresh token for a new access token.
+Exchange a refresh token for a new access/refresh token pair. The token can be
+sent in the JSON body or in the `refresh_token` cookie.
 
 **Request body:**
 
@@ -252,19 +269,26 @@ Exchange a refresh token for a new access token.
 { "refreshToken": "eyJhbGci..." }
 ```
 
-**Response `200`:**
+**Response `200` with JSON tokens:**
 
 ```json
-{ "accessToken": "eyJhbGci..." }
+{
+  "accessToken": "eyJhbGci...",
+  "refreshToken": "eyJhbGci..."
+}
 ```
+
+With `?use_cookies=true`, refreshed tokens are set as cookies and the JSON
+response body is empty.
 
 ---
 
 #### `POST /auth/logout`
 
-Revoke the current refresh token. Requires `Authorization` header.
+Revokes the refresh token supplied in the body or `refresh_token` cookie and
+clears the authentication cookies. A bearer access token is not required.
 
-**Response `200`:** `{ "message": "Logged out successfully" }`
+**Response `204`:** No response body.
 
 ---
 
@@ -274,7 +298,7 @@ Send a password-reset email.
 
 **Request body:** `{ "email": "user@example.com" }`
 
-**Response `200`:** `{ "message": "Password reset email sent" }`
+**Response `200`:** `{ "message": "If that email exists, a reset link has been sent." }`
 
 ---
 
@@ -285,11 +309,11 @@ Send a password-reset email.
 ```json
 {
   "token": "<reset-token-from-email>",
-  "password": "NewP@ssw0rd!"
+  "newPassword": "NewStr0ngP@ssw0rd!2026"
 }
 ```
 
-**Response `200`:** `{ "message": "Password updated successfully" }`
+**Response `200`:** `{ "message": "Password reset successful." }`
 
 ---
 
@@ -340,9 +364,41 @@ All video endpoints require `Authorization: Bearer <token>`.
 
 #### `GET /videos`
 
-List videos for the authenticated user.
+This route is currently a placeholder, not a video-library listing.
 
-**Response `200`:** Array of video objects.
+**Response `200`:** `{ "message": "Videos endpoint" }`
+
+#### `POST /videos/upload`
+
+Upload one video to start asynchronous clip processing. This is a
+`multipart/form-data` request with a required binary `file` field. Supported
+formats are MP4, MOV, AVI, and WebM; the default maximum file size is 500 MB.
+Optional text fields are `title`, `description`, `format`, and `sourceUrl`.
+
+**Request example (curl):**
+
+```sh
+curl -X POST "$API_BASE/videos/upload" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -F "file=@highlight.mp4;type=video/mp4" \
+  -F "title=Final round highlight"
+```
+
+**Response `202`:**
+
+```json
+{
+  "jobId": "job_abc123xyz",
+  "videoId": 123,
+  "status": "accepted",
+  "message": "Video upload accepted and queued for processing",
+  "estimatedProcessingTime": 120
+}
+```
+
+The upload starts processing and returns a job ID; it does not return generated
+clips in the upload response. Swagger documents validation, upload-size, and
+rate-limit responses.
 
 ---
 
@@ -412,6 +468,10 @@ List clips with pagination and optional filtering.
 }
 ```
 
+The response also includes the top-level compatibility fields `items`, `total`,
+`page`, `limit`, `totalPages`, `hasNextPage`, and `hasPrevPage`; `data` and
+`meta` are the canonical list and pagination fields.
+
 ---
 
 #### `GET /clips/:id`
@@ -433,11 +493,38 @@ Enqueue a clip generation job.
 ```json
 {
   "videoId": "7",
-  "platforms": ["tiktok", "instagram"]
+  "settings": {
+    "minDuration": 15,
+    "maxDuration": 60,
+    "style": "viral",
+    "clipCount": 5,
+    "language": "en"
+  },
+  "priority": "normal"
 }
 ```
 
-**Response `201`:** `{ "jobId": "abc123", "message": "Clip generation queued" }`
+`videoId` is a string. `settings` and `priority` are optional; available
+settings and defaults are described by the request schema in Swagger.
+
+**Response `202`:**
+
+```json
+{ "jobId": "clip-job-123", "delayed": false, "delayMs": 0 }
+```
+
+Poll `GET /clips/generate/:jobId/status` for the job state and progress:
+
+```json
+{
+  "jobId": "clip-job-123",
+  "state": "completed",
+  "attemptsMade": 0,
+  "failedReason": null,
+  "result": {},
+  "progress": 100
+}
+```
 
 **Response `429`:** Too many active jobs (max 5 per user).
 
@@ -488,7 +575,9 @@ Bulk update `selected`, `postStatus`, `caption`, or `royaltyBps` for multiple cl
 ```json
 {
   "updatedCount": 3,
-  "notFoundIds": []
+  "notFoundIds": [],
+  "updates": { "selected": true },
+  "allClipsProcessed": false
 }
 ```
 
@@ -523,6 +612,33 @@ Delete multiple clips (and their Cloudinary assets) owned by the authenticated u
 Re-run FFmpeg for a clip using its original timestamps and upload a new version to Cloudinary.
 
 **Response `200`:** Updated clip object with new `clipUrl` and `thumbnail`.
+
+---
+
+#### `POST /clips/:id/publish`
+
+Queue a clip for asynchronous social publishing. `targetPlatforms` is required;
+`scheduledAt` is optional and must be an ISO 8601 date-time with a timezone.
+
+**Request body:**
+
+```json
+{
+  "targetPlatforms": ["tiktok", "instagram"],
+  "scheduledAt": "2026-12-20T15:30:00Z"
+}
+```
+
+**Response `202`:**
+
+```json
+{
+  "jobId": "post-42-1730000000000",
+  "platforms": ["tiktok", "instagram"]
+}
+```
+
+Poll `GET /clips/:id/posts` for per-platform outcomes.
 
 ---
 
@@ -562,7 +678,8 @@ Set the NFT royalty in basis points (BPS) for a clip. Range: 0–1500 (0–15%).
 
 All wallet endpoints require `Authorization: Bearer <token>`.
 
-> Wallet addresses are **partially masked** in all responses (e.g. `GABF...KJ93XD`).
+> Wallet records mask addresses in responses (e.g. `GABF...KJ93XD`). Chain
+> lookup responses may echo the address supplied in the request.
 
 #### `GET /wallets`
 
@@ -622,11 +739,17 @@ Connect a new wallet.
   "address": "GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3",
   "chain": "stellar",
   "type": "freighter",
-  "signature": "<signed-challenge>"
+  "publicKey": "GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3",
+  "signature": "<base64-signature>",
+  "signedMessage": "ClipCash wallet verification: 1727222400"
 }
 ```
 
-**Response `200`:** Connected wallet object.
+The client signs `signedMessage` with the wallet key. `address` and `publicKey`
+are both required and validated for the selected `chain`.
+
+**Response `200`:** Connected wallet object. The wallet address is masked in
+the response.
 
 ---
 
@@ -642,7 +765,8 @@ Disconnect (soft-delete) a wallet. Blocked if active NFTs or pending payouts exi
 
 #### `GET /wallets/:address/nfts`
 
-List NFT token IDs owned by a Stellar wallet address. Public endpoint — no auth required.
+List NFT token IDs owned by a Stellar wallet address. The controller applies
+class-level `@Auth()` / bearer security, so supply a JWT.
 
 **Query parameters:** `page` (default: 1), `limit` (default: 20, max: 100)
 
@@ -665,26 +789,35 @@ List NFT token IDs owned by a Stellar wallet address. Public endpoint — no aut
 
 #### `GET /earnings` 🔒
 
-Get the authenticated user's earnings with optional date filtering.
-
-**Query parameters:** `startDate` (ISO 8601), `endDate` (ISO 8601)
-
-**Response `200`:** Array of earning records with clip titles.
-
----
-
-#### `GET /earnings/aggregate` 🔒
-
-Get aggregated earnings totals.
+Get the authenticated user's cached earnings total.
 
 **Response `200`:**
 
 ```json
 {
-  "totalAmount": 1500.00,
-  "totalAmountInBaseCurrency": 1500.00,
-  "baseCurrency": "USD",
-  "count": 42
+  "total": 2500.5,
+  "currency": "USD"
+}
+```
+
+---
+
+#### `GET /earnings/dashboard` 🔒
+
+Get a dashboard with earnings totals, category breakdown, and paginated
+history. Optional query parameters: `page` (default `1`), `limit` (default
+`20`), and `currency` (default `USD`).
+
+**Response `200`:**
+
+```json
+{
+  "totalEarned": 1250.5,
+  "currency": "USD",
+  "pendingPayout": 50,
+  "paidOut": 200,
+  "breakdown": { "royalties": 800, "subscriptions": 450.5 },
+  "history": []
 }
 ```
 
@@ -692,17 +825,32 @@ Get aggregated earnings totals.
 
 #### `GET /earnings/leaderboard`
 
-Public leaderboard of top earning creators who have opted in.
+Public at runtime (`@Public()`); returns top-earning creators who have opted
+in. The controller also declares bearer authentication at class level, so the
+generated Swagger operation may display the bearer scheme.
 
-**Query parameters:** `limit` (default: 100, max: 500)
+**Query parameters:** `page` (default `1`), `limit` (default `20`, max `100`),
+`anonymize` (default `true`), and `anonymizeEarnings` (default `false`).
 
 **Response `200`:**
 
 ```json
 {
   "data": [
-    { "rank": 1, "userId": 123, "username": "creator123", "totalEarnings": 5000 }
+    {
+      "rank": 1,
+      "userId": null,
+      "displayName": "Creator #1",
+      "totalEarnings": 5000,
+      "anonymized": true
+    }
   ],
+  "page": 1,
+  "limit": 20,
+  "total": 42,
+  "totalPages": 3,
+  "anonymize": true,
+  "earningsExact": true,
   "updatedAt": "2026-08-28T00:00:00.000Z"
 }
 ```
@@ -747,8 +895,10 @@ Get available balance for payout. Formula: `totalEarned - totalPaidOut - totalPe
 
 ```json
 {
-  "available": 350.00,
-  "currency": "USD"
+  "totalEarnings": 500,
+  "totalPaidOut": 100,
+  "totalPending": 50,
+  "availableBalance": 350
 }
 ```
 
@@ -756,7 +906,7 @@ Get available balance for payout. Formula: `totalEarned - totalPaidOut - totalPe
 
 #### `POST /payouts/request`
 
-Create a payout request for the authenticated user. The amount must meet the configured minimum/maximum and not exceed the user's available earnings balance. `method` must be `stellar` or `fiat`; a Stellar request requires an active Stellar wallet, while a fiat request requires a default payout method. The response includes the created payout's initial status (`approved` for amounts below the manual-review threshold, otherwise `under_review`).
+Create a payout request for the authenticated user. The amount must meet the configured minimum/maximum and not exceed the user's available earnings balance. `method` must be `stellar` or `fiat`; alternatively, `destinations` can split the payout. A new request has status `pending`.
 
 **Request body:**
 
@@ -773,18 +923,13 @@ Create a payout request for the authenticated user. The amount must meet the con
 ```json
 {
   "payoutId": "payout_123",
-  "id": 123,
-  "amount": 100.00,
-  "currency": "USD",
-  "method": "stellar",
-  "status": "approved",
-  "feeAmount": 1.00,
-  "finalAmount": 99.00,
-  "createdAt": "2026-11-20T03:00:00.000Z"
+  "status": "pending"
 }
 ```
 
-`destinations` may be supplied instead of `method` to split the payout between fiat and Stellar destinations. Each destination uses either `percentage` or `amount`; the percentages must sum to 100, or the amounts must sum to the request amount.
+For a split request, the response contains the created payouts, total amount,
+and currency. Each destination uses either `percentage` or `amount`;
+percentages must sum to 100, or amounts must sum to the request amount.
 
 **Response `400`:** Invalid request fields or payout method, amount below the configured minimum, amount above the configured maximum, insufficient available balance, or missing payout destination.
 
@@ -833,19 +978,29 @@ Prepare a Stellar XDR transaction for signing.
 }
 ```
 
-**Response `200`:**
+**Response `201`:**
 
 ```json
 {
   "id": 5,
-  "status": "pending",
   "amount": 100.00,
   "transactionId": "tx_...",
-  "stellarXdr": "AAAAAQAA..."
+  "stellarXdr": "AAAAAQAA...",
+  "destination": "GDESTINATION...",
+  "memo": "payout-5",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "expiresAt": "2026-07-27T12:05:00.000Z",
+  "status": "pending"
 }
 ```
 
+`POST /payouts/prepare` is the canonical alias for
+`POST /payouts/initiate-stellar`. An optional `priority` may be supplied; the
+`critical` priority requires administrator privileges.
+
 **Response `400`:** Payout not in approvable state or amount mismatch.
+
+**Response `409`:** An unsigned transaction has already been prepared.
 
 ---
 
@@ -863,9 +1018,47 @@ Download a payout receipt PDF (only available for completed payouts).
 
 ### NFT / Mint
 
-All mint endpoints require `Authorization: Bearer <token>`.
+All NFT controller endpoints require `Authorization: Bearer <token>`. NFT
+freeze administration endpoints use the separate `x-admin-secret` header and
+an admin wallet signature (see below).
 
-#### `POST /nfts/:tokenId/burn`
+#### `POST /nfts/mint`
+
+Mint a clip NFT through the synchronous mint operation. The authenticated user
+must own the clip; the wallet must have sufficient XLM for network fees.
+
+**Request body:**
+
+```json
+{
+  "clipId": 42,
+  "creatorWallet": "GC6XOTK6...",
+  "collectionId": "viral-clips",
+  "royaltyBps": 1000,
+  "isSoulbound": false
+}
+```
+
+`metadataUri`, platform/additional royalties, and `walletSignature` are
+optional in the DTO. Production mints require `walletSignature`; omit it only
+for local testing. `royaltyBps` is 0–1500; see the Swagger DTO for the complete
+validation constraints.
+
+**Response `201`:**
+
+```json
+{
+  "collectionId": "viral-clips",
+  "clipId": "42",
+  "creatorWallet": "GC6XOTK6...",
+  "metadataUri": "ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
+  "royaltyBps": 1000,
+  "royalties": [],
+  "status": "minted"
+}
+```
+
+#### `POST /nfts/:id/burn`
 
 Prepare an unsigned burn transaction. The authenticated user must own the clip, and `walletAddress` must be the on-chain NFT owner and signer.
 
@@ -944,7 +1137,7 @@ The Soroban contract source and WASM are maintained outside this repository. Dep
 
 Read the token's current on-chain freeze status. Returns `{ "tokenId": 42, "frozen": false }`; returns `404` when the token does not exist.
 
-#### `POST /nft/prepare-mint`
+#### `POST /nfts/prepare-mint`
 
 Prepare a Soroban mint transaction XDR for client-side signing. The clip must:
 - not already be minted or minting
@@ -955,54 +1148,66 @@ Prepare a Soroban mint transaction XDR for client-side signing. The clip must:
 ```json
 {
   "clipId": 42,
-  "creatorWallet": "GC6XOTK6...",
-  "royaltyBps": 1000
+  "walletAddress": "GC6XOTK6...",
+  "collectionId": "viral-clips",
+  "royaltyBps": 1000,
+  "isSoulbound": false
 }
 ```
 
-**Response `200`:**
+`walletAddress` is required. `collectionId`, royalty settings, additional
+recipients, `isSoulbound`, and a wallet authorization signature are optional.
+
+**Response `201`:**
 
 ```json
 {
   "xdr": "AAAAAQAA...",
-  "contractId": "C...",
-  "clipId": 42
+  "clipId": 42,
+  "tokenId": 42,
+  "collectionId": "viral-clips",
+  "metadataUri": "ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
+  "royaltyBps": 1000,
+  "isSoulbound": false,
+  "to": "GC6XOTK6..."
 }
 ```
 
-**Response `400`:** Clip already posted to social — cannot mint.
+The response contains an unsigned Soroban transaction XDR. The client wallet
+signs and submits this transaction to the configured Stellar network.
 
-**Response `409`:** Clip already minted or minting.
+**Responses:** `400` invalid input, ineligible/posted clip, or insufficient
+wallet balance; `401` missing/invalid JWT or invalid optional wallet signature;
+`403` caller does not own the clip; `404` clip not found; `409` clip already
+minting/minted; `429` rate limit or wallet cooldown.
 
 ---
 
-#### `POST /nft/confirm-mint`
+#### `POST /nfts/confirm-mint`
 
-Submit the signed Stellar XDR to complete the mint.
+Confirm a mint after the client has signed and submitted the prepared XDR to
+Stellar and the transaction is confirmed on-chain. This endpoint does not accept
+the signed XDR itself.
 
 **Request body:**
 
 ```json
 {
   "clipId": 42,
-  "signedXdr": "AAAAAQAA...",
-  "walletAddress": "GC6XOTK6..."
+  "mintAddress": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEU4",
+  "txHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 ```
 
-**Response `200`:**
+`txHash` is optional and, when provided, must be 64 hexadecimal characters.
+`mintAddress` is the on-chain token identifier.
 
-```json
-{
-  "mintAddress": "token-id-on-chain",
-  "clipId": 42,
-  "status": "minted"
-}
-```
+**Response `200`:** Confirmed mint record. Repeating the request with the same
+confirmed token is idempotent.
 
 ---
 
-#### `POST /nft/batch-mint`
+#### `POST /nfts/batch-mint`
 
 Mint multiple clips as NFTs in a single operation.
 
@@ -1010,34 +1215,111 @@ Mint multiple clips as NFTs in a single operation.
 
 ```json
 {
+  "creatorWallet": "GC6XOTK6...",
   "clips": [
-    { "clipId": 42, "royaltyBps": 1000 },
-    { "clipId": 43, "royaltyBps": 500 }
+    { "clipId": "42", "metadataUri": "ipfs://QmExample42", "isSoulbound": false },
+    { "clipId": "43" },
+    { "clipId": "44" }
   ],
-  "creatorWallet": "GC6XOTK6..."
+  "royaltyBps": 1000
 }
 ```
 
-**Response `200`:** Array of mint results per clip.
+**Response `201`:**
+
+```json
+{
+  "success": true,
+  "mintedCount": 2,
+  "tokenIds": ["101", "103"],
+  "partialFailures": [
+    { "clipId": "44", "reason": "Posted clips cannot be minted" }
+  ]
+}
+```
+
+Batch minting is limited to 50 clips. Partial per-clip failures are returned in
+`partialFailures`; the response is an object, not an array.
+
+---
+
+#### Asynchronous mint queue
+
+For background processing, use `POST /nfts/enqueue-mint` with a
+`MintNftDto` body (`clipId` as an integer, `creatorWallet`, and optional
+collection/royalty/metadata fields). It returns `202 Accepted`:
+
+```json
+{ "jobId": "nft-mint-clip-42", "delayed": false, "delayMs": 0 }
+```
+
+Poll `GET /nfts/mint-status/{jobId}` (JWT required) for the job status. The
+response includes BullMQ state and the high-level transaction state:
+
+```json
+{
+  "jobId": "nft-mint-clip-42",
+  "state": "completed",
+  "txState": "confirmed",
+  "attemptsMade": 1,
+  "failedReason": null,
+  "result": { "xdr": "AAAA...", "clipId": 42 }
+}
+```
 
 ---
 
 ### Subscriptions
 
-#### `POST /subscriptions/stellar/create-intent`
+All subscription endpoints require `Authorization: Bearer <token>`.
 
-Create a Stellar payment intent for a subscription plan.
+#### `POST /subscriptions/create-stellar`
+
+Create a Stellar payment intent for a subscription plan. The
+`/subscriptions/create-intent` route is an alias.
 
 **Request body:**
 
 ```json
 {
   "plan": "pro",
-  "walletAddress": "GC6XOTK6..."
+  "asset": "xlm",
+  "amount": 10,
+  "walletId": "wallet_abc123",
+  "memo": "sub-pro-2026-07"
 }
 ```
 
-**Response `201`:** Payment intent with memo and destination address.
+For `asset: "custom"`, provide `assetCode` and `assetIssuer`. The destination
+can optionally be overridden with `destinationAddress`.
+
+**Response `201`:**
+
+```json
+{
+  "id": "pi_01HXYZ",
+  "amount": 10,
+  "asset": "xlm",
+  "destination": "GC6XOTK6L6LGBKIWH3IRUZPVUY4COGEMW4J5YINOSPKO27YKTUUHTZF3",
+  "memo": "sub-pro-2026-07",
+  "expiresAt": "2026-07-26T13:00:00.000Z",
+  "status": "pending",
+  "assetIssuer": null
+}
+```
+
+#### `GET /subscriptions/stellar/pending`
+
+Returns the caller's unexpired pending payment intents (`200`); each item uses
+the payment-intent response shape above.
+
+#### `POST /subscriptions/stellar/verify`
+
+Verify a payment and activate the subscription when confirmed. Provide
+`paymentIntentId` and a 64-character hexadecimal `transactionHash` as query
+parameters.
+
+**Response `200`:** `{ "verified": true }` (or `false` if not confirmed).
 
 ---
 
@@ -1066,31 +1348,32 @@ Prometheus metrics. Protected by `x-metrics-token` header.
 A typical flow for creating and curating clips from a long video:
 
 ```
-1. Upload / link video
-   POST /videos  →  { videoId: 7 }
+1. Upload the source video as multipart form data.
+   POST /videos/upload → { jobId, videoId, status: "accepted", ... }
+   The upload endpoint creates the video and enqueues clip processing.
 
-2. Trigger clip generation
-   POST /clips/generate  →  { jobId: "abc123" }
-   (Connect via WebSocket /clips-gateway to receive real-time progress events)
+2. Poll the returned job ID.
+   GET /clips/generate/{jobId}/status
 
-3. List generated clips
+3. Review generated clips, sorted by virality.
    GET /clips?videoId=7&sortBy=viralityScore&order=desc
 
-4. Select the best clips
+4. Select the clips to keep.
    POST /clips/bulk-update
-   { "clipIds": [42, 43, 45], "updates": { "selected": true } }
+   { "clipIds": [42, 43], "updates": { "selected": true } }
 
-5. Delete unwanted clips
+5. (Optional) Delete unwanted clips.
    POST /clips/bulk-delete
-   { "clipIds": [44, 46, 47] }
+   { "clipIds": [44, 46] }
 
-6. (Optional) Customise royalty before minting
+6. (Optional) Set clip royalty before minting.
    PATCH /clips/42/royalty
    { "royaltyBps": 750 }
 
-7. Publish selected clips to social platforms
+7. (Optional) Publish to connected social platforms.
    POST /clips/42/publish
-   { "platforms": ["tiktok", "instagram"] }
+   { "targetPlatforms": ["tiktok", "instagram"] }
+   Poll GET /clips/42/posts for per-platform results.
 ```
 
 ---
@@ -1108,17 +1391,19 @@ Mint a clip as an NFT on the Stellar Soroban network:
    GET /wallets/1/balance
    { balance: 5.2, warning: false }
 
-3. Prepare the mint transaction (server builds Soroban XDR)
-   POST /nft/prepare-mint
-   { clipId: 42, creatorWallet: "GC6X...", royaltyBps: 1000 }
-   →  { xdr: "AAAAAQAA...", contractId: "C..." }
+3. Prepare the mint transaction (server builds unsigned Soroban XDR)
+   POST /nfts/prepare-mint
+   { clipId: 42, walletAddress: "GC6X...", royaltyBps: 1000 }
+   →  { xdr: "AAAAAQAA...", tokenId: 42, metadataUri: "ipfs://..." }
 
-4. User signs the XDR in browser with Freighter / Albedo wallet
+4. User signs and submits the XDR with Freighter / Albedo wallet.
 
-5. Submit the signed transaction to complete minting
-   POST /nft/confirm-mint
-   { clipId: 42, signedXdr: "AAAAAQAA...", walletAddress: "GC6X..." }
-   →  { mintAddress: "token-id", status: "minted" }
+5. After Stellar confirms the transaction, record the mint with:
+   POST /nfts/confirm-mint
+   { clipId: 42, mintAddress: "C...", txHash: "<64-char-hex>" }
+
+Alternative: `POST /nfts/enqueue-mint` queues server-side mint processing and
+returns a `jobId`; poll `GET /nfts/mint-status/{jobId}`.
 ```
 
 **Important constraints:**
@@ -1130,11 +1415,12 @@ Mint a clip as an NFT on the Stellar Soroban network:
 
 ## Pagination
 
-List endpoints that return multiple records use a consistent pagination envelope:
+Some list endpoints use a paginated response. The exact shape is endpoint
+specific; for example, `GET /clips` returns:
 
 ```json
 {
-  "data": [ ... ],
+  "data": [{ "id": 42 }],
   "meta": {
     "total": 47,
     "page": 1,
@@ -1144,14 +1430,15 @@ List endpoints that return multiple records use a consistent pagination envelope
 }
 ```
 
-**Query parameters:**
+**Query parameters for `GET /clips`:**
 
 | Param | Type | Default | Max | Description |
 |---|---|---|---|---|
 | `page` | integer | `1` | — | 1-based page number |
 | `limit` | integer | `20` | `100` | Items per page |
 
-If `limit > 100` or `limit < 1` the API returns `400 Bad Request`.
+For `GET /clips`, `limit` must be between 1 and 100. Other endpoints may use
+different pagination parameters or response fields; see their Swagger schemas.
 
 ---
 
@@ -1161,6 +1448,7 @@ The ClipCash API does not currently use URL versioning. All endpoints are served
 
 Breaking changes will be communicated via the changelog before being deployed.
 
-For Swagger/OpenAPI interactive documentation see:
-- **Development:** `http://localhost:3000/api/docs`
-- **OpenAPI JSON:** `http://localhost:3000/api/docs-json` or `openapi.json` (export with `npm run openapi:export`)
+For Swagger/OpenAPI documentation see:
+- **Interactive UI:** [`http://localhost:3000/api/docs`](http://localhost:3000/api/docs) in development, or in production when `ENABLE_SWAGGER_UI=true`.
+- **OpenAPI JSON:** [`http://localhost:3000/api/docs-json`](http://localhost:3000/api/docs-json); `npm run openapi:export` writes a local `openapi.json`.
+- **Swagger conventions:** [docs/swagger.md](./swagger.md).
