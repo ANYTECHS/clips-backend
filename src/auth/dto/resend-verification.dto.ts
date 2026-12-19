@@ -1,12 +1,13 @@
-import { IsEmail, IsNotEmpty } from 'class-validator';
+import { IsNotEmpty } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsUserEmail } from '../../common/validators/decorators';
 
 export class ResendVerificationDto {
   @ApiProperty({
     description: 'Registered user email address',
     example: 'john@example.com',
   })
-  @IsEmail({}, { message: 'Please provide a valid email address' })
+  @IsUserEmail()
   @IsNotEmpty()
   email: string;
 }

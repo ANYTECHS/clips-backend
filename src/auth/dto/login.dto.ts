@@ -1,11 +1,11 @@
 import {
-  IsEmail,
   IsOptional,
   IsString,
   MinLength,
   Length,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsUserEmail } from '../../common/validators/decorators';
 
 export class LoginDto {
   @ApiProperty({
@@ -14,7 +14,7 @@ export class LoginDto {
     format: 'email',
     required: true,
   })
-  @IsEmail({}, { message: 'Please provide a valid email address' })
+  @IsUserEmail()
   email: string;
 
   @ApiProperty({

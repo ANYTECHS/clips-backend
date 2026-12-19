@@ -1,5 +1,6 @@
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsString, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsUserEmail } from '../../common/validators/decorators';
 import {
   IsValidPassword,
   PASSWORD_MAX_LENGTH,
@@ -26,7 +27,7 @@ export class SignupDto {
     format: 'email',
     required: true,
   })
-  @IsEmail({}, { message: 'Invalid email format' })
+  @IsUserEmail()
   email: string;
 
   @ApiProperty({

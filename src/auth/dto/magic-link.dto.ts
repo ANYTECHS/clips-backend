@@ -1,5 +1,6 @@
-import { IsEmail, IsNotEmpty } from 'class-validator';
+import { IsNotEmpty } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsUserEmail } from '../../common/validators/decorators';
 
 export class MagicLinkRequestDto {
   @ApiProperty({
@@ -8,7 +9,7 @@ export class MagicLinkRequestDto {
     format: 'email',
     required: true,
   })
-  @IsEmail({}, { message: 'Please provide a valid email address' })
+  @IsUserEmail()
   @IsNotEmpty({ message: 'Email is required' })
   email: string;
 }
