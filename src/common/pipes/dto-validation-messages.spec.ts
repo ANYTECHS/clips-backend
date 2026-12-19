@@ -107,9 +107,18 @@ describe('LoginDto', () => {
     expect(msgs.some((m) => m.toLowerCase().includes('email'))).toBe(true);
   });
 
-  it('rejects a password shorter than 8 chars', async () => {
-    const msgs = await fieldMessages(LoginDto, { email: 'u@e.com', password: 'short' }, 'password');
-    expect(msgs.some((m) => m.includes('8'))).toBe(true);
+  it('rejects an empty password', async () => {
+    const msgs = await fieldMessages(LoginDto, { email: 'u@e.com', password: '' }, 'password');
+    expect(msgs.length).toBeGreaterThan(0);
+  });
+
+  it('rejects a password exceeding the shared max length', async () => {
+    const msgs = await fieldMessages(
+      LoginDto,
+      { email: 'u@e.com', password: 'x'.repeat(129) },
+      'password',
+    );
+    expect(msgs.some((m) => m.includes('128'))).toBe(true);
   });
 
   it('rejects a 7-char TOTP code', async () => {

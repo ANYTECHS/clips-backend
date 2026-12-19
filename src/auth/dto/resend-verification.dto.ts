@@ -1,13 +1,14 @@
 import { IsNotEmpty } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsUserEmail } from '../../common/validators/decorators';
+import { PickType } from '@nestjs/swagger';
+import { EmailFieldDto } from '../../common/dtos/field.dto';
 
-export class ResendVerificationDto {
-  @ApiProperty({
-    description: 'Registered user email address',
-    example: 'john@example.com',
-  })
-  @IsUserEmail()
+/**
+ * Resend-verification request: reuses the shared email field via PickType so
+ * validation rules stay in one place.
+ */
+export class ResendVerificationDto extends PickType(EmailFieldDto, [
+  'email',
+] as const) {
   @IsNotEmpty()
   email: string;
 }
