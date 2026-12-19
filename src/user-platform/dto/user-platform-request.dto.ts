@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { SUPPORTED_PLATFORMS } from '../../common/validators/is-valid-platform.validator';
 import {
@@ -59,43 +59,10 @@ export class CreateUserPlatformDto {
   stellarAddress?: string;
 }
 
-export class UpdateUserPlatformDto {
-  @ApiPropertyOptional({
-    description: 'Social platform identifier',
-    example: 'youtube',
-    enum: SUPPORTED_PLATFORMS,
-  })
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  @IsValidPlatform()
-  platform?: string;
-
-  @ApiPropertyOptional({
-    description: 'Username on the connected platform',
-    example: 'creator123',
-  })
-  @IsOptional()
-  @IsString()
-  username?: string;
-
-  @ApiPropertyOptional({
-    description: 'OAuth access token; encrypted before storage and never returned',
-    example: 'oauth-access-token',
-    writeOnly: true,
-  })
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  accessToken?: string;
-
-  @ApiPropertyOptional({
-    description: 'OAuth refresh token; encrypted before storage and never returned',
-    example: 'oauth-refresh-token',
-    writeOnly: true,
-  })
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  refreshToken?: string;
-}
+/**
+ * Update payload: every field optional (PartialType) and `stellarAddress`
+ * excluded (OmitType) because the linked wallet is set at creation time only.
+ */
+export class UpdateUserPlatformDto extends PartialType(
+  OmitType(CreateUserPlatformDto, ['stellarAddress'] as const),
+) {}

@@ -1,36 +1,19 @@
-import {
-  ValidatorConstraint,
-  ValidatorConstraintInterface,
-  ValidationArguments,
-} from 'class-validator';
+/**
+ * Maximum email length per RFC 5321 (254 characters including the domain).
+ * Applied uniformly to every email field so the bound is consistent across
+ * registration, login, account updates, and password recovery.
+ */
+export const EMAIL_MAX_LENGTH = 254;
 
 /**
- * Validates that a value is a well-formed email address.
- *
- * Uses the same rules as class-validator's built-in `@IsEmail()`, but provides
- * a single consistent error message across every DTO that accepts a user email.
- *
- * Usage — apply the `@IsUserEmail()` decorator from `decorators.ts` instead of
- * instantiating this class directly.
+ * Canonical normalization for user email values: trim surrounding whitespace
+ * and lowercase the whole address. Applied consistently at the DTO boundary so
+ * the same identifier is used for lookups and storage, avoiding silent
+ * account-identity mismatches between endpoints.
  */
-@ValidatorConstraint({ name: 'isUserEmail', async: false })
-export class IsUserEmailConstraint implements ValidatorConstraintInterface {
-  /**
-   * Very permissive email regex that covers all practical addresses while
-   * rejecting obvious non-emails.  It intentionally stays close to RFC 5322
-   * without implementing the full (unpractical) grammar.
-   */
-  private static readonly EMAIL_REGEX =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  validate(value: unknown): boolean {
-    if (typeof value !== 'string' || value.length === 0) {
-      return false;
-    }
-    return IsUserEmailConstraint.EMAIL_REGEX.test(value);
+export function normalizeEmail(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    return value;
   }
-
-  defaultMessage(_args: ValidationArguments): string {
-    return 'Please provide a valid email address';
-  }
+  return value.trim().toLowerCase();
 }

@@ -1,4 +1,6 @@
-import { ValidateBy, ValidationOptions } from 'class-validator';
+import { applyDecorators } from '@nestjs/common';
+import { Transform } from 'class-transformer';
+import { IsEmail, MaxLength, ValidateBy, ValidationOptions } from 'class-validator';
 import { IsValidPlatformConstraint, IsValidPlatformsConstraint } from './is-valid-platform.validator';
 import {
   IsValidRoyaltyBpsConstraint,
@@ -10,7 +12,7 @@ import { IsStellarAddressConstraint } from './is-stellar-address.validator';
 import { IsSlugConstraint } from './is-slug.validator';
 import { IsXlmAmountConstraint, XlmAmountOptions } from './is-xlm-amount.validator';
 import { IsIso4217CurrencyCodeConstraint } from './is-iso4217-currency-code.validator';
-import { IsUserEmailConstraint } from './is-user-email.validator';
+import { EMAIL_MAX_LENGTH, normalizeEmail } from './is-user-email.validator';
 import { IsPasswordConstraint, PasswordOptions } from './is-password.validator';
 import { IsTotpCodeConstraint } from './is-totp-code.validator';
 import { IsSupportedCurrencyConstraint } from './is-supported-currency.validator';
@@ -20,6 +22,7 @@ export { CLIP_ROYALTY_BPS_MAX, STELLAR_TX_HASH_REGEX };
 export { CLIP_ROYALTY_BPS_MAX };
 export { IsStellarAddress } from './is-stellar-address.validator';
 export { IsValidSchedule } from './is-valid-schedule.validator';
+export { EMAIL_MAX_LENGTH, normalizeEmail } from './is-user-email.validator';
 export type { RoyaltyBpsValidationOptions, XlmAmountOptions, PasswordOptions };
 export {
   IsIdArray,
@@ -125,10 +128,22 @@ export function IsIso4217CurrencyCode(validationOptions?: ValidationOptions): Pr
   );
 }
 
+/**
+ * Reusable email validation for registration, login, account updates, and
+ * password recovery. Composes `@IsEmail()` with a consistent maximum length
+ * and canonical normalization (trim + lowercase) so every endpoint treats
+ * the same identifier identically.
+ */
 export function IsUserEmail(validationOptions?: ValidationOptions): PropertyDecorator {
-  return ValidateBy(
-    { name: 'isUserEmail', constraints: [], validator: new IsUserEmailConstraint() },
-    validationOptions,
+  return applyDecorators(
+    Transform(({ value }) => normalizeEmail(value)),
+    IsEmail({}, {
+      message: 'Please provide a valid email address',
+      ...validationOptions,
+    }),
+    MaxLength(EMAIL_MAX_LENGTH, {
+      message: `Email must not exceed ${EMAIL_MAX_LENGTH} characters`,
+    }),
   );
 }
 
