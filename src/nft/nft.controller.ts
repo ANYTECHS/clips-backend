@@ -31,6 +31,7 @@ import {
   ApiNotFoundResponse,
   ApiForbiddenResponse,
   ApiConflictResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiServiceUnavailableResponse,
   ApiTooManyRequestsResponse,
@@ -2016,6 +2017,11 @@ export class NftController {
       'and records a MetadataRefresh event for audit.',
   })
   @ApiParam({ name: 'id', description: 'Numeric token ID', example: 42 })
+  @ApiHeader({
+    name: 'x-admin-secret',
+    required: true,
+    description: 'Must match the ADMIN_SECRET environment variable',
+  })
   @ApiBody({ type: RefreshMetadataDto })
   @ApiOkResponse({
     description: 'Metadata refresh transaction XDR returned',

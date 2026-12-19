@@ -184,6 +184,19 @@ export class SorobanIndexerService
         continue;
       }
 
+      if (parsed.eventType === 'RoyaltyClaimed') {
+        await this.royaltyClaimHistoryService.recordClaim({
+          tokenId: parsed.tokenId ?? 0,
+          recipient: parsed.toAddress ?? parsed.fromAddress ?? '',
+          amount: parsed.amount ?? '0',
+          assetContractId: parsed.asset,
+          txHash: parsed.txHash,
+          ledger: parsed.ledger,
+          eventIndex: parsed.eventIndex,
+          claimedAt: parsed.claimedAt,
+        });
+      }
+
       if (parsed.ledger > maxLedger) {
         maxLedger = parsed.ledger;
       }
@@ -218,19 +231,6 @@ export class SorobanIndexerService
         this.logger.log(
           `Indexed ${parsed.eventType} event tokenId=${parsed.tokenId ?? 'n/a'} tx=${parsed.txHash}`,
         );
-      }
-
-      if (parsed.eventType === 'RoyaltyClaimed') {
-        await this.royaltyClaimHistoryService.recordClaim({
-          tokenId: parsed.tokenId ?? 0,
-          recipient: parsed.toAddress ?? parsed.fromAddress ?? '',
-          amount: parsed.amount ?? '0',
-          assetContractId: parsed.asset,
-          txHash: parsed.txHash,
-          ledger: parsed.ledger,
-          eventIndex: parsed.eventIndex,
-          claimedAt: parsed.claimedAt,
-        });
       }
 
       // Issue #1048 — activate or deactivate the contract pause.
