@@ -227,7 +227,13 @@ export class ClaimRoyaltyService {
 
   private resolveAssetContractId(assetContractId?: string): string | undefined {
     if (assetContractId?.trim()) {
-      return assetContractId.trim();
+      const id = assetContractId.trim();
+      if (!StellarSdk.StrKey.isValidContract(id)) {
+        throw new BadRequestException(
+          'assetContractId must be a valid Stellar Asset Contract address (C...)',
+        );
+      }
+      return id;
     }
     return this.royaltyConfigurationService.getRoyaltyAsset().contractId;
   }
