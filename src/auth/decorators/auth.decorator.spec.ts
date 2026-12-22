@@ -9,6 +9,9 @@ import { Reflector } from '@nestjs/core';
 import { ROLES_KEY, Roles } from './roles.decorator';
 import { IS_PUBLIC_KEY, Public } from './public.decorator';
 import { ADMIN_KEY, Admin } from './admin.decorator';
+import { Auth } from './auth.decorator';
+import { JwtAuthGuard } from '../guards/jwt-auth.guard';
+import { RolesGuard } from '../guards/roles.guard';
 
 // ─── Roles decorator ─────────────────────────────────────────────────────────
 
@@ -139,6 +142,52 @@ describe('@Auth() factory function', () => {
       class TestController {}
       return TestController;
     }).not.toThrow();
+  });
+
+  it('installs JWT and role guards in authentication-first order', () => {
+    @Auth()
+    class TestController {
+      @Roles('admin')
+      handler() {}
+    }
+
+    expect(Reflect.getMetadata('__guards__', TestController)).toEqual([
+      JwtAuthGuard,
+      RolesGuard,
+    ]);
+    expect(
+      new Reflector().get<string[]>(
+        ROLES_KEY,
+        TestController.prototype.handler,
+      ),
+    ).toEqual(['admin']);
+  });
+
+  it('preserves role checks passed directly to Auth()', () => {
+    @Auth('admin')
+    class TestController {}
+
+    expect(new Reflector().get<string[]>(ROLES_KEY, TestController)).toEqual([
+      'admin',
+    ]);
+  });
+
+  it('documents bearer authentication and role-specific forbidden responses', () => {
+    @Auth()
+    class TestController {
+      @Roles('admin', 'editor')
+      handler() {}
+    }
+
+    expect(
+      Reflect.getMetadata('swagger/apiSecurity', TestController),
+    ).toContainEqual({ 'access-token': [] });
+    expect(
+      Reflect.getMetadata(
+        'swagger/apiResponse',
+        TestController.prototype.handler,
+      )[403].description,
+    ).toContain('admin, editor');
   });
 
   it('does not throw when decorating a method', () => {

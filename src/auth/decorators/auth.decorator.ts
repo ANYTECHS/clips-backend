@@ -1,21 +1,17 @@
 import { applyDecorators, UseGuards } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiUnauthorizedResponse,
-  ApiForbiddenResponse,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { RolesGuard } from '../guards/roles.guard';
 import { Roles } from './roles.decorator';
 
 /**
- * Composite decorator that applies JwtAuthGuard + Swagger @ApiBearerAuth().
- * Optionally adds RolesGuard + @Roles when roles are provided.
+ * Composite decorator that applies JWT authentication, role authorization,
+ * and Swagger authentication documentation.
  *
  * Usage:
- *   @Auth()                   — JWT-only, any authenticated user
- *   @Auth('admin')            — JWT + role check for 'admin'
- *   @Auth('admin', 'editor')  — JWT + role check for 'admin' OR 'editor'
+ *   @Auth()                   — any authenticated user
+ *   @Auth() + @Roles('admin') — authenticated admin
+ *   @Auth('admin', 'editor')  — authenticated admin OR editor
  */
 export const Auth = (...roles: string[]) =>
   roles.length
@@ -36,12 +32,9 @@ export const Auth = (...roles: string[]) =>
             },
           },
         }),
-        ApiForbiddenResponse({
-          description: `Forbidden — required role(s): ${roles.join(', ')}`,
-        }),
       )
     : applyDecorators(
-        UseGuards(JwtAuthGuard),
+        UseGuards(JwtAuthGuard, RolesGuard),
         ApiBearerAuth('access-token'),
         ApiUnauthorizedResponse({
           description: 'Unauthorized — JWT token required',

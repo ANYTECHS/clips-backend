@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { Controller, Get, INestApplication, Req } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { Auth, Public } from '../auth/decorators';
+import { Auth, Public, Roles } from '../auth/decorators';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import {
   authCookieFor,
@@ -449,6 +449,32 @@ describe('authenticated request test utility (#1025)', () => {
       await http.get('/probe/open').expect(200);
     });
   });
+
+  describe('combined authentication and role authorization', () => {
+    let app: INestApplication;
+
+    beforeAll(async () => {
+      const moduleRef = await overrideJwtAuthGuard(
+        Test.createTestingModule({ controllers: [RoleProbeController] }),
+        TEST_USERS.user,
+      ).compile();
+
+      app = moduleRef.createNestApplication();
+      await app.listen(0);
+    });
+
+    afterAll(async () => {
+      await app.close();
+    });
+
+    it('returns 403 when an authenticated user lacks the required role', async () => {
+      const http = createAuthenticatedRequest(TEST_USERS.user, {
+        app: app.getHttpServer(),
+      });
+
+      await http.get('/role-probe/admin').expect(403);
+    });
+  });
 });
 
 @Controller('probe')
@@ -468,9 +494,10 @@ class ProbeController {
 
 @Controller('role-probe')
 class RoleProbeController {
-  /** `@Auth('admin')` applies `JwtAuthGuard` then `RolesGuard`. */
+  /** @Auth() authenticates before @Roles() authorizes the request. */
   @Get('admin')
-  @Auth('admin')
+  @Auth()
+  @Roles('admin')
   adminRoute(@Req() req: { user?: Record<string, unknown> }) {
     return { user: req.user };
   }
