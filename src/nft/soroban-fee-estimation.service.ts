@@ -27,6 +27,10 @@ const DUMMY_RECIPIENT_ADDRESS =
   'GBNPOM4M743X245Y44SAK5TWQGBSWI4YCSRSFDH66PEI4U7NMNU23GYM';
 const DUMMY_PLATFORM_ADDRESS =
   'GCLK4PGQAX6I74AG6S4EAHI7VILINORO43PMFEZKDAMIPXPKSWWAQ7ID';
+// Estimates are cached briefly so repeated identical requests don't each cost
+// an RPC simulation (reduces compute and RPC load).
+const FEE_ESTIMATE_CACHE_TTL_MS = 30_000;
+const FEE_ESTIMATE_CACHE_MAX_ENTRIES = 500;
 const DUMMY_METADATA_URI =
   'ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi';
 
@@ -40,6 +44,11 @@ export class SorobanFeeEstimationService {
     recoveryTimeout: 30000,
     samplingDuration: 60000,
   };
+
+  private readonly estimateCache = new Map<
+    string,
+    { expiresAt: number; value: SorobanFeeEstimateDto }
+  >();
 
   constructor(
     private readonly stellarService: StellarService,
@@ -159,6 +168,12 @@ export class SorobanFeeEstimationService {
   }): Promise<SorobanFeeEstimateDto> {
     const { operation, sourceAddress, operationType } = params;
 
+    const cacheKey = `${this.stellarService.network}:${operationType}:${sourceAddress}:${operation.toXDR('base64')}`;
+    const cached = this.estimateCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+
     const dummyAccount = new StellarSdk.Account(sourceAddress, '0');
     const tx = new StellarSdk.TransactionBuilder(dummyAccount, {
       fee: STELLAR_BASE_FEE_STROOPS.toString(),
@@ -231,7 +246,7 @@ export class SorobanFeeEstimationService {
       ? Number(simulation.cost.memBytes)
       : undefined;
 
-    return {
+    const result: SorobanFeeEstimateDto = {
       operation: operationType,
       estimatedFee,
       unit: 'stroops',
@@ -246,5 +261,14 @@ export class SorobanFeeEstimationService {
         memoryBytes,
       },
     };
+
+    if (this.estimateCache.size >= FEE_ESTIMATE_CACHE_MAX_ENTRIES) {
+      this.estimateCache.clear();
+    }
+    this.estimateCache.set(cacheKey, {
+      expiresAt: Date.now() + FEE_ESTIMATE_CACHE_TTL_MS,
+      value: result,
+    });
+    return result;
   }
 }
