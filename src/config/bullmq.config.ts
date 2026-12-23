@@ -107,16 +107,64 @@ export interface BullMQFullConfig {
   };
 }
 
+export type WorkerEnvironment = 'development' | 'staging' | 'production';
+
+/**
+ * Environment-specific default concurrency settings per queue.
+ * - development: conservative concurrency for local debugging and low resource usage
+ * - staging: moderate concurrency for pre-production load testing
+ * - production: higher throughput for I/O-bound queues, bounded CPU concurrency,
+ *   and serialized nft-mint concurrency for Stellar sequence-number safety
+ */
+export const ENVIRONMENT_WORKER_DEFAULTS: Record<
+  WorkerEnvironment,
+  BullMQWorkerConfig
+> = {
+  development: {
+    clipGenerationConcurrency: 1,
+    emailDeliveryConcurrency: 2,
+    nftMintConcurrency: 1,
+    clipPostingConcurrency: 2,
+    anomalyDetectionConcurrency: 1,
+    payoutRetryConcurrency: 1,
+  },
+  staging: {
+    clipGenerationConcurrency: 2,
+    emailDeliveryConcurrency: 5,
+    nftMintConcurrency: 1,
+    clipPostingConcurrency: 10,
+    anomalyDetectionConcurrency: 1,
+    payoutRetryConcurrency: 1,
+  },
+  production: {
+    clipGenerationConcurrency: 4,
+    emailDeliveryConcurrency: 10,
+    nftMintConcurrency: 1,
+    clipPostingConcurrency: 15,
+    anomalyDetectionConcurrency: 2,
+    payoutRetryConcurrency: 3,
+  },
+};
+
+function resolveWorkerEnvironment(configService: ConfigService): WorkerEnvironment {
+  const raw = (configService.get<string>('NODE_ENV') ?? '').toLowerCase();
+  if (raw === 'development' || raw === 'dev') return 'development';
+  if (raw === 'production' || raw === 'prod') return 'production';
+  return 'staging';
+}
+
 /**
  * Load BullMQ worker configuration from environment variables
- * with sensible defaults for each queue type.
+ * with environment-specific defaults for development, staging, and production.
  */
 export function getBullMQWorkerConfig(
   configService: ConfigService,
 ): BullMQWorkerConfig {
-  const globalConcurrency = configService.get<number>('WORKER_CONCURRENCY');
-  
-  if (globalConcurrency !== undefined && !isNaN(globalConcurrency) && globalConcurrency > 0) {
+  const rawGlobal = configService.get<string | number>('WORKER_CONCURRENCY');
+  const globalConcurrency =
+    rawGlobal !== undefined ? Number(rawGlobal) : NaN;
+
+  if (!isNaN(globalConcurrency) && globalConcurrency > 0) {
     return {
       clipGenerationConcurrency: globalConcurrency,
       emailDeliveryConcurrency: globalConcurrency,
@@ -127,36 +175,46 @@ export function getBullMQWorkerConfig(
     };
   }
 
+  const envDefaults =
+    ENVIRONMENT_WORKER_DEFAULTS[resolveWorkerEnvironment(configService)];
+
+  const parseIntEnv = (key: string, fallback: number): number => {
+    const raw = configService.get<string>(key);
+    if (raw === undefined || raw === '') return fallback;
+    const parsed = parseInt(raw, 10);
+    return isNaN(parsed) ? fallback : parsed;
+  };
+
   return {
-    // Clip generation: CPU-intensive, default to 2 concurrent jobs
-    clipGenerationConcurrency: parseInt(
-      configService.get<string>('BULLMQ_CLIP_GENERATION_CONCURRENCY', '2'),
-      10,
+    // Clip generation: CPU-intensive
+    clipGenerationConcurrency: parseIntEnv(
+      'BULLMQ_CLIP_GENERATION_CONCURRENCY',
+      envDefaults.clipGenerationConcurrency,
     ),
-    // Email delivery: I/O-bound, default to 5 concurrent jobs
-    emailDeliveryConcurrency: parseInt(
-      configService.get<string>('BULLMQ_EMAIL_DELIVERY_CONCURRENCY', '5'),
-      10,
+    // Email delivery: I/O-bound
+    emailDeliveryConcurrency: parseIntEnv(
+      'BULLMQ_EMAIL_DELIVERY_CONCURRENCY',
+      envDefaults.emailDeliveryConcurrency,
     ),
-    // NFT mint: default to 1 concurrent job
-    nftMintConcurrency: parseInt(
-      configService.get<string>('BULLMQ_NFT_MINT_CONCURRENCY', '1'),
-      10,
+    // NFT mint: serialized by default for Stellar nonce safety
+    nftMintConcurrency: parseIntEnv(
+      'BULLMQ_NFT_MINT_CONCURRENCY',
+      envDefaults.nftMintConcurrency,
     ),
-    // Clip posting: I/O-bound, default to 10 concurrent jobs
-    clipPostingConcurrency: parseInt(
-      configService.get<string>('BULLMQ_CLIP_POSTING_CONCURRENCY', '10'),
-      10,
+    // Clip posting: I/O-bound API calls
+    clipPostingConcurrency: parseIntEnv(
+      'BULLMQ_CLIP_POSTING_CONCURRENCY',
+      envDefaults.clipPostingConcurrency,
     ),
-    // Anomaly detection: default to 1 concurrent job
-    anomalyDetectionConcurrency: parseInt(
-      configService.get<string>('BULLMQ_ANOMALY_DETECTION_CONCURRENCY', '1'),
-      10,
+    // Anomaly detection: DB aggregation
+    anomalyDetectionConcurrency: parseIntEnv(
+      'BULLMQ_ANOMALY_DETECTION_CONCURRENCY',
+      envDefaults.anomalyDetectionConcurrency,
     ),
-    // Payout retry: default to 1 concurrent job
-    payoutRetryConcurrency: parseInt(
-      configService.get<string>('BULLMQ_PAYOUT_RETRY_CONCURRENCY', '1'),
-      10,
+    // Payout retry: financial settlement
+    payoutRetryConcurrency: parseIntEnv(
+      'BULLMQ_PAYOUT_RETRY_CONCURRENCY',
+      envDefaults.payoutRetryConcurrency,
     ),
   };
 }

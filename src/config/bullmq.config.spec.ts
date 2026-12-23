@@ -39,11 +39,76 @@ describe('BullMQ Configuration', () => {
       expect(config.clipGenerationConcurrency).toBe(8);
       expect(config.emailDeliveryConcurrency).toBe(20);
     });
+
+    it('should return development concurrency defaults when NODE_ENV=development', () => {
+      const configService = new ConfigService({ NODE_ENV: 'development' });
+      const config = getBullMQWorkerConfig(configService);
+
+      expect(config).toEqual({
+        clipGenerationConcurrency: 1,
+        emailDeliveryConcurrency: 2,
+        nftMintConcurrency: 1,
+        clipPostingConcurrency: 2,
+        anomalyDetectionConcurrency: 1,
+        payoutRetryConcurrency: 1,
+      });
+    });
+
+    it('should return staging concurrency defaults when NODE_ENV=staging', () => {
+      const configService = new ConfigService({ NODE_ENV: 'staging' });
+      const config = getBullMQWorkerConfig(configService);
+
+      expect(config).toEqual({
+        clipGenerationConcurrency: 2,
+        emailDeliveryConcurrency: 5,
+        nftMintConcurrency: 1,
+        clipPostingConcurrency: 10,
+        anomalyDetectionConcurrency: 1,
+        payoutRetryConcurrency: 1,
+      });
+    });
+
+    it('should return production concurrency defaults when NODE_ENV=production', () => {
+      const configService = new ConfigService({ NODE_ENV: 'production' });
+      const config = getBullMQWorkerConfig(configService);
+
+      expect(config).toEqual({
+        clipGenerationConcurrency: 4,
+        emailDeliveryConcurrency: 10,
+        nftMintConcurrency: 1,
+        clipPostingConcurrency: 15,
+        anomalyDetectionConcurrency: 2,
+        payoutRetryConcurrency: 3,
+      });
+    });
+
+    it('should allow per-queue env overrides in production', () => {
+      const configService = new ConfigService({
+        NODE_ENV: 'production',
+        BULLMQ_CLIP_GENERATION_CONCURRENCY: '6',
+        BULLMQ_NFT_MINT_CONCURRENCY: '2',
+      });
+      const config = getBullMQWorkerConfig(configService);
+
+      expect(config.clipGenerationConcurrency).toBe(6);
+      expect(config.nftMintConcurrency).toBe(2);
+      expect(config.emailDeliveryConcurrency).toBe(10);
+    });
   });
 
   describe('validateWorkerConfig', () => {
+    const baseConfig: BullMQWorkerConfig = {
+      clipGenerationConcurrency: 2,
+      emailDeliveryConcurrency: 5,
+      nftMintConcurrency: 1,
+      clipPostingConcurrency: 10,
+      anomalyDetectionConcurrency: 1,
+      payoutRetryConcurrency: 1,
+    };
+
     it('should accept valid configuration', () => {
       const config: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 4,
         emailDeliveryConcurrency: 10,
       };
@@ -53,6 +118,7 @@ describe('BullMQ Configuration', () => {
 
     it('should reject clip generation concurrency < 1', () => {
       const config: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 0,
         emailDeliveryConcurrency: 5,
       };
@@ -64,6 +130,7 @@ describe('BullMQ Configuration', () => {
 
     it('should reject clip generation concurrency > 200', () => {
       const config: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 250,
         emailDeliveryConcurrency: 5,
       };
@@ -75,6 +142,7 @@ describe('BullMQ Configuration', () => {
 
     it('should reject email delivery concurrency < 1', () => {
       const config: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 2,
         emailDeliveryConcurrency: 0,
       };
@@ -86,6 +154,7 @@ describe('BullMQ Configuration', () => {
 
     it('should reject email delivery concurrency > 50', () => {
       const config: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 2,
         emailDeliveryConcurrency: 60,
       };
@@ -97,12 +166,14 @@ describe('BullMQ Configuration', () => {
 
     it('should accept boundary values', () => {
       const minConfig: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 1,
         emailDeliveryConcurrency: 1,
       };
       expect(() => validateWorkerConfig(minConfig)).not.toThrow();
 
       const maxConfig: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 200,
         emailDeliveryConcurrency: 50,
       };
@@ -111,6 +182,7 @@ describe('BullMQ Configuration', () => {
 
     it('should collect multiple validation errors', () => {
       const config: BullMQWorkerConfig = {
+        ...baseConfig,
         clipGenerationConcurrency: 0,
         emailDeliveryConcurrency: 60,
       };

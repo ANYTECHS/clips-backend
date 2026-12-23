@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService as NestConfigService } from '@nestjs/config';
+import { BullMQWorkerConfig, getBullMQWorkerConfig } from './bullmq.config';
 
 @Injectable()
 export class ConfigService {
@@ -46,22 +48,44 @@ export class ConfigService {
   // ---------------------------------------------------------------------------
 
   /**
+   * Environment-aware BullMQ worker concurrency configuration across all queues.
+   * Resolves defaults for development, staging, and production from NODE_ENV,
+   * with per-queue BULLMQ_*_CONCURRENCY or WORKER_CONCURRENCY overrides.
+   * See docs/BULLMQ_WORKER_SCALING.md for guidance.
+   */
+  readonly bullmqWorkerConfig: BullMQWorkerConfig = getBullMQWorkerConfig(
+    new NestConfigService(),
+  );
+
+  /**
    * Number of clip-generation jobs that may run in parallel across all workers.
    * Tune this based on available FFmpeg / CPU resources.
-   * See BULLMQ_WORKER_SCALING.md for guidance.
+   * See docs/BULLMQ_WORKER_SCALING.md for guidance.
    */
-  readonly bullmqClipGenerationConcurrency = parseInt(
-    process.env.BULLMQ_CLIP_GENERATION_CONCURRENCY ?? '2',
-    10,
-  );
+  readonly bullmqClipGenerationConcurrency =
+    this.bullmqWorkerConfig.clipGenerationConcurrency;
 
   /**
    * Number of email-delivery jobs that may run in parallel across all workers.
    */
-  readonly bullmqEmailDeliveryConcurrency = parseInt(
-    process.env.BULLMQ_EMAIL_DELIVERY_CONCURRENCY ?? '5',
-    10,
-  );
+  readonly bullmqEmailDeliveryConcurrency =
+    this.bullmqWorkerConfig.emailDeliveryConcurrency;
+
+  /** Number of NFT mint jobs that may run in parallel per worker. */
+  readonly bullmqNftMintConcurrency =
+    this.bullmqWorkerConfig.nftMintConcurrency;
+
+  /** Number of clip-posting jobs that may run in parallel per worker. */
+  readonly bullmqClipPostingConcurrency =
+    this.bullmqWorkerConfig.clipPostingConcurrency;
+
+  /** Number of anomaly-detection jobs that may run in parallel per worker. */
+  readonly bullmqAnomalyDetectionConcurrency =
+    this.bullmqWorkerConfig.anomalyDetectionConcurrency;
+
+  /** Number of payout-retry jobs that may run in parallel per worker. */
+  readonly bullmqPayoutRetryConcurrency =
+    this.bullmqWorkerConfig.payoutRetryConcurrency;
 
   // ---------------------------------------------------------------------------
   // BullMQ job retry / backoff settings
