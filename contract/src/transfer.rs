@@ -23,23 +23,12 @@ pub fn transfer_from(
         return Err(ContractError::InvalidTransferAmount);
     }
 
-    // Check authorization: either the owner or an approved spender
+    // Verify the caller is the current owner and authorized the transfer.
     let current_owner = ownership::owner_of(env.clone(), token_id)?;
-
     if current_owner != from {
         return Err(ContractError::InvalidOwner);
     }
-
-    // Verify auth: either owner or approved spender
-    let caller_is_authorized = {
-        env.invoker() == from.clone()
-            || env.invoker() == to.clone()
-            || approval::is_spender_approved(&env, token_id, &env.invoker()).unwrap_or(false)
-    };
-
-    if !caller_is_authorized {
-        from.require_auth();
-    }
+    from.require_auth();
 
     // Clear approval on transfer
     approval::clear_approval(&env, token_id);

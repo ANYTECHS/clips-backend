@@ -15,6 +15,12 @@ export interface DeploymentReport {
   contractId: string;
   rpcUrl: string;
   checks: {
+    version: {
+      expected: string;
+      actual: string;
+      status: CheckStatus;
+      error?: string;
+    };
     name: {
       expected: string;
       actual: string;
@@ -115,9 +121,15 @@ export async function verifyDeployment(
   const rpcUrl = getRpcUrl();
   const passphrase = networkPassphrase();
   const server = new rpc.Server(rpcUrl);
+  const expectedVersion = process.env.SOROBAN_EXPECTED_VERSION ?? '1.0.0';
   const expectedName = process.env.SOROBAN_EXPECTED_NAME ?? 'ClipCash NFT';
   const expectedSymbol = process.env.SOROBAN_EXPECTED_SYMBOL ?? 'CLIP';
 
+  const versionCheck: DeploymentReport['checks']['version'] = {
+    expected: expectedVersion,
+    actual: '<unavailable>',
+    status: 'FAIL',
+  };
   const nameCheck: DeploymentReport['checks']['name'] = {
     expected: expectedName,
     actual: '<unavailable>',
@@ -133,6 +145,22 @@ export async function verifyDeployment(
     result: '<unavailable>',
     status: 'FAIL',
   };
+
+  try {
+    const actual = await queryContract(
+      server,
+      contractId,
+      passphrase,
+      'version',
+    );
+    versionCheck.actual = formatValue(actual);
+    versionCheck.status = actual === expectedVersion ? 'PASS' : 'FAIL';
+    if (versionCheck.status === 'FAIL') {
+      versionCheck.error = `Expected contract version ${expectedVersion}, got ${versionCheck.actual}`;
+    }
+  } catch (error) {
+    versionCheck.error = error instanceof Error ? error.message : String(error);
+  }
 
   try {
     const actual = await queryContract(server, contractId, passphrase, 'name');
@@ -180,6 +208,7 @@ export async function verifyDeployment(
   }
 
   const checks = {
+    version: versionCheck,
     name: nameCheck,
     symbol: symbolCheck,
     testQuery: queryCheck,
@@ -196,6 +225,8 @@ export async function verifyDeployment(
   console.log(`Contract ID: ${report.contractId}`);
   console.log(`RPC URL: ${report.rpcUrl}`);
   console.log(`Status: ${report.success ? 'SUCCESS' : 'FAILED'}`);
+  console.log(`version(): ${versionCheck.actual} [${versionCheck.status}]`);
+  if (versionCheck.error) console.error(`  ${versionCheck.error}`);
   console.log(`name(): ${nameCheck.actual} [${nameCheck.status}]`);
   if (nameCheck.error) console.error(`  ${nameCheck.error}`);
   console.log(`symbol(): ${symbolCheck.actual} [${symbolCheck.status}]`);

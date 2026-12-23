@@ -48,10 +48,10 @@ pub fn approved_spender(
     ownership::owner_of(env.clone(), token_id)?;
 
     let key = Symbol::new(&env, StorageKey::APPROVED);
-    let approved = env.storage()
+    let approved = env
+        .storage()
         .persistent()
-        .get::<_, Address>(&(key, token_id))
-        .ok();
+        .get::<_, Address>(&(key, token_id));
 
     Ok(approved)
 }
@@ -59,18 +59,18 @@ pub fn approved_spender(
 /// Check if a spender is approved for a specific token.
 pub fn is_spender_approved(env: &Env, token_id: u32, spender: &Address) -> Result<bool, ContractError> {
     let key = Symbol::new(env, StorageKey::APPROVED);
-    let approved_spender = env.storage()
+    let approved_spender = env
+        .storage()
         .persistent()
-        .get::<_, Address>(&(key, token_id))
-        .ok();
+        .get::<_, Address>(&(key, token_id));
 
-    Ok(approved_spender.map(|a| &a == spender).unwrap_or(false))
+    Ok(approved_spender
+        .map(|a| &a == spender)
+        .unwrap_or(false))
 }
 
 /// Clear approval for a token (called during transfer).
 pub fn clear_approval(env: &Env, token_id: u32) {
     let key = Symbol::new(env, StorageKey::APPROVED);
-    // We can't delete, so set to None conceptually by not storing it
-    // The contract assumes no approval if not found
-    // For Soroban, we might just leave it as is or implement a deletion mechanism
+    env.storage().persistent().remove(&(key, token_id));
 }

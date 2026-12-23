@@ -1,6 +1,6 @@
 use crate::error::ContractError;
 use crate::storage::StorageKey;
-use soroban_sdk::{Address, Env, String, Symbol};
+use soroban_sdk::{Address, Env, Symbol};
 
 /// Get the owner of a specific token.
 pub fn owner_of(env: Env, token_id: u32) -> Result<Address, ContractError> {
@@ -87,7 +87,16 @@ pub fn set_token_to_clip_id(env: &Env, token_id: u32, clip_id: u32) {
         .set(&(key, token_id), &clip_id);
 }
 
-/// Check if a token exists.
+/// Check if a token exists using a direct storage-existence lookup.
+///
+/// This avoids deserializing the owner address on every check, making it
+/// cheaper than calling `owner_of` and inspecting the result. Token ID `0` is
+/// reserved as invalid and never exists.
 pub fn token_exists(env: &Env, token_id: u32) -> bool {
-    owner_of(env.clone(), token_id).is_ok()
+    if token_id == 0 {
+        return false;
+    }
+
+    let owner_key = Symbol::new(env, StorageKey::OWNER_OF);
+    env.storage().persistent().has(&(owner_key, token_id))
 }

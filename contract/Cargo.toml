@@ -6,31 +6,14 @@ authors = ["ClipCash Team"]
 description = "Soroban NFT smart contract for ClipCash video monetization platform"
 license = "UNLICENSED"
 
-[dependencies]
-soroban-sdk = { version = "21.0", features = ["testutils"] }
-soroban-token-sdk = "21.0"
-
-[dependencies.soroban-sdk]
-version = "21.0"
-features = ["testutils"]
-
-[dependencies.soroban-token-sdk]
-version = "21.0"
-
 [lib]
-opt-level = "z"
-overflow-checks = true
-debug = false
-debug-assertions = false
-rpath = false
-lto = true
-panic = "abort"
-codegen-units = 1
-strip = true
+crate-type = ["cdylib", "rlib"]
 
-[[bin]]
-name = "clipcash_nft"
-path = "src/lib.rs"
+[dependencies]
+soroban-sdk = "21.0"
+
+[dev-dependencies]
+soroban-sdk = { version = "21.0", features = ["testutils"] }
 
 [profile.release]
 opt-level = "z"

@@ -56,10 +56,7 @@ pub fn is_initialized(env: &Env) -> bool {
 
 /// Get the admin address.
 pub fn get_admin(env: &Env) -> Option<Address> {
-    env.storage()
-        .persistent()
-        .get::<_, Address>(&StorageKey::ADMIN)
-        .ok()
+    env.storage().persistent().get::<_, Address>(&StorageKey::ADMIN)
 }
 
 /// Set the admin address.
@@ -72,7 +69,7 @@ pub fn get_name(env: &Env) -> String {
     env.storage()
         .persistent()
         .get::<_, String>(&StorageKey::NAME)
-        .unwrap_or_else(|_| String::from_slice(env, ""))
+        .unwrap_or_else(|| String::from_str(env, ""))
 }
 
 /// Set the name of the collection.
@@ -85,7 +82,7 @@ pub fn get_symbol(env: &Env) -> String {
     env.storage()
         .persistent()
         .get::<_, String>(&StorageKey::SYMBOL)
-        .unwrap_or_else(|_| String::from_slice(env, ""))
+        .unwrap_or_else(|| String::from_str(env, ""))
 }
 
 /// Set the symbol of the collection.

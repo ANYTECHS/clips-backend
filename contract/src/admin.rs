@@ -17,11 +17,7 @@ pub fn set_name(env: Env, name: String) -> Result<(), ContractError> {
     storage::set_name(&env, name.clone());
 
     // Emit metadata updated event
-    crate::event::emit_metadata_updated(
-        &env,
-        String::from_slice(&env, "name"),
-        name,
-    );
+    crate::event::emit_metadata_updated(&env, String::from_str(&env, "name"), name);
 
     Ok(())
 }
@@ -41,11 +37,7 @@ pub fn set_symbol(env: Env, symbol: String) -> Result<(), ContractError> {
     storage::set_symbol(&env, symbol.clone());
 
     // Emit metadata updated event
-    crate::event::emit_metadata_updated(
-        &env,
-        String::from_slice(&env, "symbol"),
-        symbol,
-    );
+    crate::event::emit_metadata_updated(&env, String::from_str(&env, "symbol"), symbol);
 
     Ok(())
 }

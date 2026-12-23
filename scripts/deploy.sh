@@ -85,22 +85,41 @@ if [[ -z "$contract_id" ]]; then
   exit 1
 fi
 
+# Read the deployed contract's SemVer version and record it with the deployment.
+contract_version="$(
+  stellar contract invoke \
+    --id "$contract_id" \
+    --network "$network" \
+    --source "$STELLAR_SOURCE" \
+    --rpc-url "$rpc_url" \
+    -- version 2>/dev/null | tr -d '"[:space:]'
+)"
+if [[ -z "$contract_version" ]]; then
+  printf 'Could not read contract version() after deployment.\n' >&2
+  exit 1
+fi
+
 node -e '
   const fs = require("node:fs");
-  const [file, contractId, network, rpcUrl, wasm] = process.argv.slice(1);
+  const [file, contractId, contractVersion, network, rpcUrl, wasm] = process.argv.slice(1);
   if (!/^C[A-Z2-7]{55}$/.test(contractId)) {
     throw new Error(`Deployed contract ID failed validation: ${contractId}`);
   }
+  if (!/^\d+\.\d+\.\d+$/.test(contractVersion)) {
+    throw new Error(`Contract version() is not valid SemVer: ${contractVersion}`);
+  }
   fs.writeFileSync(file, JSON.stringify({
     contractId,
+    contractVersion,
     network,
     rpcUrl,
     wasm,
     deployedAt: new Date().toISOString(),
   }, null, 2) + "\n");
-' "$deployment" "$contract_id" "$network" "$rpc_url" "$SOROBAN_NFT_WASM"
+' "$deployment" "$contract_id" "$contract_version" "$network" "$rpc_url" "$SOROBAN_NFT_WASM"
 
 printf '\nContract ID: %s\n' "$contract_id"
+printf 'Contract Version: %s\n' "$contract_version"
 printf 'Deployment record: %s\n' "$deployment"
 printf 'Network: %s\n' "$network"
 printf '\nRunning post-deployment contract verification...\n'
