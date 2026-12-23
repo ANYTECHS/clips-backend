@@ -51,10 +51,11 @@ export class CreateMintPreparationDto {
   walletAddress: string;
 
   @ApiPropertyOptional({
-    description: 'Creator royalty in basis points (0–1500). Defaults to collection/clip royaltyBps.',
-    example: 1000,
+    description: 'Creator royalty in basis points (0–1500). Defaults to 1000 (10%) or collection/clip royaltyBps.',
+    default: 1000,
     minimum: 0,
     maximum: 1500,
+    example: 1000,
   })
   @IsOptional()
   @IsInt({ message: 'royaltyBps must be an integer' })

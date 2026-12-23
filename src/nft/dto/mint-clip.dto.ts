@@ -57,9 +57,10 @@ export class CreateMintDto {
   @ApiPropertyOptional({
     description:
       'NFT royalty in Basis Points (BPS). 0–1500 (0–15%). Defaults to 1000 (10%).',
-    example: 1000,
+    default: 1000,
     minimum: 0,
     maximum: 1500,
+    example: 1000,
   })
   @IsOptional()
   @Type(() => Number)

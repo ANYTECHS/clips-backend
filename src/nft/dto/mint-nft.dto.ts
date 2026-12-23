@@ -82,9 +82,10 @@ export class MintNftDto {
     description:
       'Creator royalty in basis points (0–1500). Defaults to 1000 (10%). ' +
       'Combined with platform and additional recipient royalties, the total must not exceed 10000 bps.',
-    example: 1000,
+    default: 1000,
     minimum: 0,
     maximum: 1500,
+    example: 1000,
   })
   @IsOptional()
   @IsInt({ message: 'royaltyBps must be an integer' })
