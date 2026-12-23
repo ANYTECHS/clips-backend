@@ -23,7 +23,12 @@
     "test:cov:core": "jest --config jest.core-coverage.config.js",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "test:integration:prisma-bullmq": "jest --config ./test/jest-prisma-bullmq.json --runInBand"
+    "test:integration:prisma-bullmq": "jest --config ./test/jest-prisma-bullmq.json --runInBand",
+    "deploy:checks": "bash ./scripts/pre-deployment-checks.sh",
+    "deploy:env-validate": "ts-node -r tsconfig-paths/register scripts/env-validator.ts",
+    "deploy:testnet": "bash ./scripts/deploy-environment.sh testnet",
+    "deploy:mainnet": "bash ./scripts/deploy-environment.sh mainnet",
+    "deploy:verify": "bash ./scripts/verify-deployment.sh"
   },
   "dependencies": {
     "@bull-board/api": "^6.1.0",
