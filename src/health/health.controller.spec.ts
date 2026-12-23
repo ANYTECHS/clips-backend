@@ -105,4 +105,60 @@ describe('HealthController — worker shutdown reflection (Issue #975)', () => {
     );
     expect((error as HttpException).getResponse()).toEqual(result);
   });
+
+  it('returns unhealthy main health status when Redis is unavailable', async () => {
+    mockRedisHealthService.check.mockResolvedValue({
+      status: 'unhealthy',
+      service: 'redis',
+      connected: false,
+      latencyMs: null,
+      message: 'ECONNREFUSED',
+    });
+
+    const result = await controller.getHealth();
+    expect(result.status).toBe('unhealthy');
+    expect(result.redis).toEqual({
+      status: 'unhealthy',
+      service: 'redis',
+      connected: false,
+      latencyMs: null,
+      message: 'ECONNREFUSED',
+    });
+  });
+
+  it('returns healthy Redis status on GET /health/redis', async () => {
+    const result = await controller.checkRedis();
+    expect(result).toEqual({
+      status: 'healthy',
+      service: 'redis',
+      connected: true,
+      latencyMs: 5,
+    });
+  });
+
+  it('returns HTTP 503 on GET /health/redis when Redis is unhealthy', async () => {
+    mockRedisHealthService.check.mockResolvedValue({
+      status: 'unhealthy',
+      service: 'redis',
+      connected: false,
+      latencyMs: null,
+      message: 'Redis ping failed',
+    });
+
+    const error = await controller
+      .checkRedis()
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+    expect((error as HttpException).getResponse()).toEqual({
+      status: 'unhealthy',
+      service: 'redis',
+      connected: false,
+      latencyMs: null,
+      message: 'Redis ping failed',
+    });
+  });
 });
