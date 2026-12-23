@@ -499,13 +499,6 @@ export class NftController {
     status: 201,
     description: 'Metadata uploaded to IPFS and saved on the clip',
     type: NftUploadMetadataResponseDto,
-    schema: {
-      example: {
-        clipId: 42,
-        cid: 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
-        metadataUri: 'ipfs://QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
-      },
-    },
   })
   @ApiBadRequestResponse({
     description: 'Clip is not ready for metadata upload (e.g. missing clipUrl)',

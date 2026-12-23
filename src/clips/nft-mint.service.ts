@@ -120,7 +120,6 @@ export class NftMintService {
       },
     });
 
-    if (!clip) throw new NotFoundException(`Clip ${clipId} not found`);
     if (!clip) {
       throw new NotFoundException(`Clip ${clipId} not found`);
     }
