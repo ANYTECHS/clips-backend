@@ -101,14 +101,23 @@ soroban contract invoke \
 
 ### View (Read-Only)
 
+- `version()` → `String` (SemVer contract version, currently `1.0.0`)
 - `name()` → `String`
 - `symbol()` → `String`
 - `total_supply()` → `u32`
 - `owner_of(token_id: u32)` → `Address`
 - `balance_of(owner: Address)` → `u32`
+- `exists(token_id: u32)` → `bool` (direct storage existence check without decoding the owner record)
 - `get_clip_id(token_id: u32)` → `u32`
 - `metadata_uri(token_id: u32)` → `String`
 - `royalty_info(token_id: u32)` → `(creator_royalty_bps: u32, platform_royalty_bps: u32)`
+- `calculate_royalty(sale_price: i128, royalty_bps: u32)` → `i128` (truncating, returns `0` on invalid input)
+- `calculate_royalty_checked(sale_price: i128, royalty_bps: u32)` → `i128` (checked arithmetic, returns errors)
+- `calculate_royalty_rounded(sale_price: i128, royalty_bps: u32)` → `i128` (round half up)
+- `calculate_royalty_ceil(sale_price: i128, royalty_bps: u32)` → `i128` (round up)
+- `calculate_fractional_royalty(sale_price: i128, royalty_bps: u32)` → `(amount: i128, remainder: i128)`
+- `asset_scale(decimals: u32)` → `i128` (10^decimals for 0–7 decimal assets)
+- `to_smallest_units(whole_units: i128, decimals: u32)` → `i128`
 
 ### Mutable Functions
 
@@ -135,6 +144,38 @@ Royalties are expressed in **basis points (BPS)**, where:
 ```
 royalty_amount = (sale_price * royalty_bps) / 10,000
 ```
+
+### Checked Arithmetic & Safe Limits
+
+Royalty math uses `i128::checked_mul` / `checked_add` and never wraps or
+panics on overflow:
+
+- `MAX_ROYALTY_BPS = 10_000` (100%).
+- `MAX_SAFE_SALE_PRICE = i128::MAX / 10_000`. Sale prices above this limit are
+  rejected so `sale_price * royalty_bps` can never overflow.
+- Negative prices and BPS above 10,000 return `InvalidAmount` /
+  `InvalidRoyaltyBps` from the checked helpers. The legacy `calculate_royalty`
+  view returns `0` for invalid or out-of-range input instead of panicking.
+
+### Fractional & 7-Decimal Asset Precision
+
+Stellar assets (XLM, USDC, and other SAC tokens) use 7 decimal places, so
+amounts are integers in the smallest unit (stroops, `10^-7`).
+
+- `calculate_fractional_royalty` returns the exact result as
+  `amount + remainder / 10_000` in smallest units, preserving sub-stroop
+  precision without floating point.
+- `calculate_royalty` and `calculate_royalty_checked` truncate toward zero.
+- `calculate_royalty_rounded` uses round-half-up (recommended for settlement).
+- `calculate_royalty_ceil` rounds any non-zero fraction up.
+- `asset_scale(decimals)` returns `10^decimals` for `0..=7`; use
+  `to_smallest_units` to convert whole asset units with checked arithmetic.
+
+Example with a 7-decimal asset: `1 USDC = 10_000_000` base units. At 250 BPS
+(2.5%), the royalty is `10_000_000 * 250 / 10_000 = 250_000` base units
+(`0.025 USDC`). For a `1` base-unit sale at 7500 BPS the exact royalty is
+`0.75` base units: `amount = 0`, `remainder = 7500`; the rounded view returns
+`1`.
 
 Example:
 - Sale Price: 1,000 XLM (10,000,000,000 stroops)
@@ -164,6 +205,16 @@ The contract emits the following events:
 
 - **metadata_updated**: When collection metadata is updated
   - Args: `(field: String, value: String)`
+
+## Contract Version
+
+`VERSION` in `src/lib.rs` and the package version in `Cargo.toml` are kept in
+sync. `version()` exposes it on-chain. Versioning follows SemVer 2.0.0:
+MAJOR for breaking ABI/storage changes, MINOR for backward-compatible
+additions, and PATCH for backward-compatible fixes. Deployment records and
+`scripts/verify-deployment.ts` check `version()`. See
+[docs/contract-versioning.md](../docs/contract-versioning.md) for the full
+policy.
 
 ## TypeScript Bindings
 

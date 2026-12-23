@@ -55,6 +55,39 @@ export class ClipCashNftBindings {
     return Number(await this.callView('total_supply'));
   }
 
+  async version(): Promise<string> {
+    return String(await this.callView('version'));
+  }
+
+  async exists(tokenId: number): Promise<boolean> {
+    return Boolean(
+      await this.callView('exists', nativeToScVal(tokenId, { type: 'u32' })),
+    );
+  }
+
+  async calculateRoyalty(salePrice: bigint, royaltyBps: number): Promise<bigint> {
+    return BigInt(
+      (await this.callView(
+        'calculate_royalty',
+        nativeToScVal(salePrice, { type: 'i128' }),
+        nativeToScVal(royaltyBps, { type: 'u32' }),
+      )) as bigint,
+    );
+  }
+
+  async calculateRoyaltyRounded(
+    salePrice: bigint,
+    royaltyBps: number,
+  ): Promise<bigint> {
+    return BigInt(
+      (await this.callView(
+        'calculate_royalty_rounded',
+        nativeToScVal(salePrice, { type: 'i128' }),
+        nativeToScVal(royaltyBps, { type: 'u32' }),
+      )) as bigint,
+    );
+  }
+
   async isPaused(): Promise<boolean> {
     return Boolean(await this.callView('is_paused'));
   }

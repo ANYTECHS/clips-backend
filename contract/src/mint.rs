@@ -45,10 +45,11 @@ pub fn mint(
 
     // Check if clip already minted
     let clip_token_key = Symbol::new(&env, StorageKey::CLIP_ID_TO_TOKEN);
-    if env.storage()
+    if env
+        .storage()
         .persistent()
         .get::<_, u32>(&(clip_token_key.clone(), clip_id))
-        .is_ok()
+        .is_some()
     {
         return Err(ContractError::ClipAlreadyMinted);
     }
@@ -101,7 +102,6 @@ pub fn get_metadata_uri(env: &Env, token_id: u32) -> Option<String> {
     env.storage()
         .persistent()
         .get::<_, String>(&(key, token_id))
-        .ok()
 }
 
 /// Get the creator royalty for a token.

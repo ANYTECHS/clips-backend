@@ -311,11 +311,11 @@ ALLOW_MAINNET_DEPLOY=true \
   ./scripts/deploy-mainnet.sh
 ```
 
-Both wrappers set `STELLAR_NETWORK` and delegate to `scripts/deploy.sh`, which validates the environment, deploys the WASM, writes a deployment record to `deployments/deployment-<network>.json`, and **prints the contract ID**. Export it as `SOROBAN_NFT_CONTRACT_ID` to point the backend at the new deployment.
+Both wrappers set `STELLAR_NETWORK` and delegate to `scripts/deploy.sh`, which validates the environment, deploys the WASM, reads the contract's on-chain `version()`, writes a deployment record (including `contractVersion`) to `deployments/deployment-<network>.json`, and **prints the contract ID and version**. Export the contract ID as `SOROBAN_NFT_CONTRACT_ID` to point the backend at the new deployment.
 
 After writing the deployment record, the script automatically runs
-`scripts/verify-deployment.ts` against the new contract. It simulates `name()`,
-`symbol()`, and `get_default_royalty_bps()` through the selected Soroban RPC,
+`scripts/verify-deployment.ts` against the new contract. It simulates `version()`,
+`name()`, `symbol()`, and `get_default_royalty_bps()` through the selected Soroban RPC,
 prints each result, and exits nonzero if any call fails or returns an invalid
 value. To verify an existing deployment manually:
 
@@ -324,8 +324,11 @@ SOROBAN_NFT_CONTRACT_ID=C... STELLAR_NETWORK=testnet \
   ./scripts/verify-deployment.sh
 ```
 
-The verifier expects the NFT contract to expose `name`, `symbol`, and
-`get_default_royalty_bps` read-only entrypoints.
+The verifier expects the NFT contract to expose `version`, `name`, `symbol`,
+and `get_default_royalty_bps` read-only entrypoints. It compares `version()`
+against `SOROBAN_EXPECTED_VERSION` (default `1.0.0`). See
+[contract-versioning.md](./contract-versioning.md) for the contract's semantic
+versioning policy.
 
 The backend's mint call now includes `is_soulbound` in the mint extension and
 transfer preparation queries `is_soulbound(token_id)`. The contract must persist

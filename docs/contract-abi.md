@@ -12,6 +12,7 @@ Read-only functions are simulated by the backend and never submitted. Mutating f
 |----------|-----------|------|---------|-------------------|
 | `mint` | `to: Address`, `clip_id: String`, `collection_id: String`, `metadata_uri: String`, `royalty_bps: u32`, `royalty_extension: Map { recipients: Vec<Map { wallet: Address, bps: u32, label: String }> }` | `to` | token | `src/clips/nft-mint.service.ts` |
 | `owner_of` | `token_id: u32` | none | `Address` | `src/nft/nft-standard-queries.service.ts` |
+| `exists` | `token_id: u32` | none | `bool` (direct storage existence lookup) | contract utility |
 | `balance_of` | `owner: Address` | none | `u32` | `src/nft/nft-standard-queries.service.ts` |
 | `token_uri` | `token_id: u32` | none | `String` | `src/nft/nft-standard-queries.service.ts` |
 | `clip_metadata` | `token_id: u32` | none | metadata map | `src/nft/nft-standard-queries.service.ts` |
@@ -29,7 +30,7 @@ Also called by the backend: `approve_for_all`, `get_approved`, `is_approved_for_
 | Function | Arguments | Auth | Returns | Backend call site |
 |----------|-----------|------|---------|-------------------|
 | `contract_info` | none | none | map (name, symbol, version, owner, platform fee) | `src/nft/admin-contract.service.ts` |
-| `version` | none | none | `String` | `src/nft/admin-contract.service.ts` |
+| `version` | none | none | `String` (SemVer `VERSION`, currently `"1.0.0"`) | `src/nft/admin-contract.service.ts` |
 | `name` / `symbol` | none | none | `String` | `src/nft/nft-standard-queries.service.ts` |
 | `set_name` / `set_symbol` | `value: String` (at most 64 characters) | admin | none | `src/nft/admin-contract.service.ts` |
 
@@ -37,6 +38,13 @@ Also called by the backend: `approve_for_all`, `get_approved`, `is_approved_for_
 
 | Function | Arguments | Auth | Returns | Backend call site |
 |----------|-----------|------|---------|-------------------|
+| `calculate_royalty` | `sale_price: i128`, `royalty_bps: u32` | none | `i128` (truncating; `0` on invalid input) | safe-math estimates |
+| `calculate_royalty_checked` | `sale_price: i128`, `royalty_bps: u32` | none | `Result<i128, ContractError>` (checked arithmetic) | royalty settlement |
+| `calculate_royalty_rounded` | `sale_price: i128`, `royalty_bps: u32` | none | `Result<i128, ContractError>` (round half up) | 7-decimal asset settlement |
+| `calculate_royalty_ceil` | `sale_price: i128`, `royalty_bps: u32` | none | `Result<i128, ContractError>` (round up) | royalty settlement |
+| `calculate_fractional_royalty` | `sale_price: i128`, `royalty_bps: u32` | none | `FractionalRoyalty { amount, remainder }` over denominator `10_000` | sub-stroop precision |
+| `asset_scale` | `decimals: u32` (0–7) | none | `i128` (`10^decimals`) | 7-decimal asset conversion |
+| `to_smallest_units` | `whole_units: i128`, `decimals: u32` | none | `Result<i128, ContractError>` | 7-decimal asset conversion |
 | `get_royalties` | `token_id` | none | recipient list | `src/nft/royalty-query.service.ts` |
 | `batch_royalty_info` | `token_ids: Vec<u32>` | none | per-token royalty info | `src/nft/batch-royalty.service.ts` |
 | `get_claimable_royalties` | `token_id: u32`, `recipient: Address` | none | amount | `src/nft/claim-royalty.service.ts` |

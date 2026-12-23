@@ -98,6 +98,40 @@ Example:
 - Creator Royalty: 1,000 BPS (10%)
 - Royalty Amount: (1,000,000 × 1,000) / 10,000 = 100,000 stroops
 
+### Checked Royalty Math & Fractional Precision
+
+- `calculate_royalty_checked`, `calculate_royalty_rounded`,
+  `calculate_royalty_ceil`, and `calculate_fractional_royalty` use checked
+  `i128` arithmetic. Invalid prices (negative or above
+  `MAX_SAFE_SALE_PRICE = i128::MAX / 10_000`) and BPS above 10,000 return
+  contract errors instead of panicking.
+- `calculate_fractional_royalty(sale_price, royalty_bps)` returns
+  `(amount, remainder)` where the exact royalty is
+  `amount + remainder / 10_000` smallest units. This handles fractional
+  royalty entitlements for 7-decimal Stellar assets without floating point.
+- `calculate_royalty` / `calculate_royalty_checked` truncate toward zero;
+  `calculate_royalty_rounded` rounds half up (recommended for settlement);
+  `calculate_royalty_ceil` rounds any non-zero fraction up.
+- `asset_scale(decimals)` returns `10^decimals` for assets with 0–7 decimals
+  and `to_smallest_units` converts whole units to stroops/base units using
+  checked multiplication.
+
+### 6. Version & Existence Views
+
+```typescript
+// SemVer version of the deployed contract, currently "1.0.0"
+const version = await nft.version();
+
+// Fast on-chain token existence check (direct storage lookup)
+const minted = await nft.exists(tokenId);
+```
+
+The contract version is defined by `VERSION` in `contract/src/lib.rs` and
+exposed through the `version()` view. Deployment scripts record the on-chain
+version and verify it against the expected version. See
+[contract-versioning.md](contract-versioning.md) for the semantic versioning
+policy.
+
 ### 4. Transfer & Approval
 
 ```typescript
@@ -241,6 +275,7 @@ The contract stores only the URI, not the metadata itself. Clients resolve the U
 
 - [ ] Contract builds without errors: `cargo build --release --target wasm32-unknown-unknown`
 - [ ] WASM is optimized: `soroban contract optimize`
+- [ ] `VERSION` in `contract/src/lib.rs` matches `Cargo.toml` and the intended release version
 - [ ] Admin secret key is set in environment
 - [ ] Network is correct (testnet vs. mainnet)
 - [ ] Contract deployed successfully
